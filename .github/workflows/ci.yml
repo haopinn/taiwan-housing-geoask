@@ -64,10 +64,11 @@ jobs:
           GH_TOKEN: ${{ secrets.LINEAGE_BOT_TOKEN }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
           PR_BRANCH: ${{ github.event.pull_request.head.ref }}
+        shell: bash
         run: |
           jq -n --rawfile overview docs/data-flow.md --rawfile lineage docs/dbt-lineage.md \
             '{query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }", variables: {input: {
-              branch: {repositoryNameWithOwner: env.GITHUB_REPOSITORY, refName: ("refs/heads/" + env.PR_BRANCH)},
+              branch: {repositoryNameWithOwner: env.GITHUB_REPOSITORY, branchName: env.PR_BRANCH},
               expectedHeadOid: env.PR_HEAD,
               message: {headline: "docs: regenerate lineage"},
               fileChanges: {additions: [
