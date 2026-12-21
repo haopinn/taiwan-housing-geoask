@@ -121,6 +121,7 @@ uv run --locked --extra p0b python -m evals.text_to_sql.run_eval --output NEW.js
 - **MOA 快照：** 一次唯讀讀取（`read_snapshot`）匯出為 Parquet，SHA-256 記於 manifest。不每日複製 1.2 GB 的 SQLite，也不用 DuckDB sqlite extension。
 - **歷史門牌：** `classify`／`location_key` 留在 Python，寫入 `history_links.parquet`，dbt 只做 join。已發布的 `main.parquet` 不改寫。
 - **precision：** `fct_located_deals.precision` 在 5 個以上不同地址位置共用同一點時為 `road_center`，否則為 `building`；`provider` 為 `moa`。
+- **分區（2026-12-21）：** `fct_deals` 加 `urban_zone`、`rural_zone`、`land_use`（申報原文）與 `zone_group`（粗分類），`dq_release_summary` 加 `zoned`。app 尚未使用。填寫率與限制見 [`research/context-sources.md`](../research/context-sources.md)。
 - **地圖與村里面板：** 讀 `fct_located_deals`（2022–2026 成屋、落在具名村里）。村里由地理編碼快取取得，無快取的點在每次建置時對多邊形測試一次。村里中位數改為萬元／坪，清理與問答相同，數字因此與舊的元／m² 面板不同。
 - **移除：** 雙北落釘調查、`TransactionCohort`、`scripts/p0b_data.py build`、`app/live.py`、`load_book`、`read_points`、`matched_history_points` 與 Python Silver 列函式。`app.p0b --history` 只為相容舊啟動指令而保留，內容忽略。
 - **公開實例：** 2026-12-18 以新程式重啟，改在 bwrap 白名單沙箱內執行：程式與 Silver build 唯讀，只有 `data/p0b` 與 `data/mlflow`（`/api/ask` 估價監測）可寫。公開與私人實例可同時執行：併行落釘概覽 p50 皆 0.091 秒，各約 1.0 GiB。

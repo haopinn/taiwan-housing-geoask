@@ -17,6 +17,20 @@ models:
           - accepted_values:
               arguments:
                 values: [resale, presale, rent, rent_reported]
+      - name: urban_zone
+        description: 都市土地使用分區 as reported with the deal (free text, not a legal zoning lookup); NULL when blank.
+      - name: rural_zone
+        description: 非都市土地使用分區 as reported.
+      - name: land_use
+        description: 非都市土地使用編定 as reported.
+      - name: zone_group
+        description: >-
+          Coarse group of the reported zoning (macro lvr_zone_group); NULL when none was reported. Sales and presale
+          rows nearly always have one; most leases do not, so lease statistics by zone are not supported.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [residential, commercial, industrial, agricultural, mixed, other, non_urban]
   - name: fct_deal_members
     description: Every release occurrence (release, row_id) of a deal.
     columns:
@@ -75,7 +89,7 @@ models:
               arguments:
                 values: [moa]
   - name: dq_release_summary
-    description: Release DQ summary, one row per (kind, year of trade date) with geocode coverage; no threshold.
+    description: Release DQ summary, one row per (kind, year of trade date) with geocode coverage and zoned deals; no threshold.
     columns:
       - name: kind
         data_tests: [not_null]
@@ -84,6 +98,9 @@ models:
       - name: deals
         data_tests: [not_null]
       - name: located
+        data_tests: [not_null]
+      - name: zoned
+        description: Deals with a reported zone; a sudden drop means the source stopped carrying the columns.
         data_tests: [not_null]
   - name: fct_points
     description: Every release row with a point, WGS84; training locates its deal books with it.

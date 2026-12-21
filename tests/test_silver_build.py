@@ -44,6 +44,13 @@ def lease(row_id, record, **changes):
             "租賃住宅服務": "", **changes}
 
 
+ZONED = {"都市土地使用分區": "住", "非都市土地使用分區": "", "非都市土地使用編定": ""}
+# Release B carries the zoning columns, release A does not (a file without them adds NULLs, never an error).
+B_ZONES = {"21": {**ZONED, "都市土地使用分區": "都市：其他:第參種商業區(原屬第參種住宅區)。"},
+           "22": {"都市土地使用分區": "", "非都市土地使用分區": "鄉村區", "非都市土地使用編定": "乙種建築用地"},
+           "23": {"都市土地使用分區": " \u3000", "非都市土地使用分區": "", "非都市土地使用編定": ""}}
+
+
 PARKING = {"交易標的": "房地(土地+建物)+車位", "總價元": "12000000", "建物移轉總面積平方公尺": "100",
            "車位總價元": "2000000", "車位移轉總面積平方公尺": "20"}
 SALES = {
@@ -65,12 +72,13 @@ SALES = {
           sale("17", ""),
           sale("18", "0018"),
           sale("19", "0019", **{"建物現況格局-房": "", "建築完成年月": ""})],
-    "B": [sale("1", "0001", **PARKING),
+    "B": [sale("1", "0001", **PARKING, **ZONED),
           sale("2", "0002", 備註="\u3000親友間交易"),
           sale("3", "0003", 總價元="10500000"),
           sale("4", "0004", 解約情形="113年5月解約"),
           sale("20", "0020", 總價元="20000000", 備註="債務抵償"),
-          *(sale(str(i), f"00{i}", 鄉鎮市區="中正區", 土地位置建物門牌=f"臺北市中正區仁愛路一段{i}號") for i in (21, 22, 23))],
+          *(sale(str(i), f"00{i}", 鄉鎮市區="中正區", 土地位置建物門牌=f"臺北市中正區仁愛路一段{i}號", **B_ZONES[str(i)])
+            for i in (21, 22, 23))],
     "C": [sale("9", "0009"),
           sale("18", "0018", 備註="特殊關係")],                                           # flags 0018 though C is future
 }
@@ -80,7 +88,8 @@ PRESALES = {"A": [{k: v for k, v in sale("p1", "P001", 建築完成年月="", �
 RENTS = {"A": [lease("c1", "L001"), lease("c2", "L002", 出租型態="分租套房"),
                lease("c3", "L003", 租賃住宅服務="社會住宅包租代管"), lease("c5", "L005", 總額元="168000")],
          "B": [lease("c1", "L001")]}
-OLD_RENTS = {"B": [{k: v for k, v in lease("c4", "L004").items() if k not in ("出租型態", "租賃住宅服務")}]}
+# An old lease file: no lease type, though it has zoning. The zoning columns must not make it a verified lease.
+OLD_RENTS = {"B": [{k: v for k, v in lease("c4", "L004", **ZONED).items() if k not in ("出租型態", "租賃住宅服務")}]}
 
 
 def key(address, district="中正區"):
@@ -261,6 +270,25 @@ def test_hand_worked_rows(built):
     excluded = mart(app, "fct_deal_exclusions")
     assert sorted(excluded["reason"].to_list()) == ["price_range", "price_range", "price_range", "special", "special",
                                                     "special"]
+
+
+def test_deals_carry_the_zoning_of_the_release_row_that_won(built):
+    _, _, app, training, *_ = built
+    zones = {r["record_id"]: (r["urban_zone"], r["rural_zone"], r["land_use"], r["zone_group"])
+             for r in mart(app, "fct_deals").to_dicts()}
+    assert zones["0021"] == ("都市：其他:第參種商業區(原屬第參種住宅區)。", None, None, "commercial")
+    assert zones["0022"] == (None, "鄉村區", "乙種建築用地", "non_urban")
+    assert zones["0023"] == (None, None, None, None)                  # blank text is unknown, not "other"
+    # 0001 is in release A without zoning and in B with it: still one deal, and the first release's row is kept as is
+    assert zones["0001"] == (None, None, None, None)
+    assert zones["L004"] == ("住", None, None, "residential") and zones["L001"][3] is None and zones["P001"][3] is None
+    assert "L004" not in set(mart(training, "fct_deals")["record_id"])   # zoning does not verify a lease
+
+
+def test_release_dq_summary_counts_zoned_deals(built):
+    _, _, app, *_ = built
+    summary = mart(app, "dq_release_summary").sort("kind")
+    assert dict(summary.select("kind", "zoned").rows()) == {"presale": 0, "rent": 0, "rent_reported": 1, "resale": 2}
 
 
 def test_both_profiles_drop_sales_rows_that_are_presale_contracts(built):

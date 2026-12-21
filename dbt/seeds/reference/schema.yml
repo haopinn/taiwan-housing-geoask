@@ -1,0 +1,47 @@
+version: 2
+
+seeds:
+  - name: rail_segments
+    description: >-
+      Metro, light-rail, Taiwan Railway (臺鐵) and High Speed Rail (高鐵) segments with the day they opened and, for metro
+      and light rail only, the days the Executive Yuan approved their feasibility study and general plan (綜合規劃). Checked by hand against the linked sources. A blank date is unknown or has not
+      happened, see note; never read it as "not yet". Exact opening days cover segments opened since 2017 (the first
+      year of deals); approval days cover lines with an approval since 2020 (the event-study window). opened_on is the
+      announced opening day; earlier trial rides are in note. Two sources in opened_source are separated by a space.
+    columns:
+      - name: segment_id
+        data_tests: [not_null, unique]
+      - name: status
+        description: >-
+          opened_before_2017, opened, approved (general plan approved, not open on checked_on) or feasibility
+          (feasibility study approved, general plan not).
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [opened_before_2017, opened, approved, feasibility]
+      - name: checked_on
+        data_tests: [not_null]
+  - name: rail_stations
+    description: >-
+      Stations of the NLSC open data (data.gov.tw 73233 metro, 73230 light rail, 73226 臺鐵, 73225 高鐵; 政府資料開放授權
+      條款-第1版; originals and SHA-256 in data/reference/nlsc/rail_stations), without exits, the Maokong gondola, the
+      Alishan railway and stations under construction. 臺鐵 codes come from data.gov.tw 33425. Filter by system: the
+      metro distance of M04 must not silently include 臺鐵 or 高鐵.
+      Being listed does not mean a station is open: join rail_segments and compare opened_on with the valuation day.
+    columns:
+      - name: station_id
+        description: Operator and station code (the name for 高鐵, whose source has no codes); operators share codes.
+        data_tests: [not_null, unique]
+      - name: segment_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('rail_segments')
+                field: segment_id
+      - name: x
+        description: EPSG:3826, metres.
+        data_tests: [not_null]
+      - name: y
+        data_tests: [not_null]

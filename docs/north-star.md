@@ -1,7 +1,7 @@
 # North Star：Taiwan Housing GeoAsk
 
 > 這份文件定義本 repo 的**終極目標、系統架構與里程碑**。每個 session 開始前先讀這份；所做的工作都應能對應到下方架構圖的某個節點與某個里程碑。
-> 最後更新：2026-12-18
+> 最後更新：2026-12-21
 
 ## 1. 終極目標
 
@@ -53,7 +53,7 @@ flowchart TB
   subgraph SRC["① 資料來源"]
     direction LR
     S0["Tier 0 交易<br/>實價登錄 買賣✅（2017 起） 租賃🟡 預售🟡<br/>土地／建物／車位明細✅"]
-    S1["Tier 1 空間脈絡<br/>NLSC 行政界✅ 地籍／國土利用⬜<br/>都市計畫分區⬜ TDX 捷運站點⬜ 捷運通車史⬜<br/>戶政人口⬜ OSM／Overture⬜ 商工⬜"]
+    S1["Tier 1 空間脈絡<br/>NLSC 行政界✅ 地籍／國土利用⬜<br/>都市計畫分區⬜ TDX 捷運站點⬜ 捷運通車史✅<br/>戶政人口⬜ OSM／Overture⬜ 商工⬜"]
     S2["Tier 2 進階（需 ablation 證明價值）<br/>淹水／液化⏸ DEM⏸ Sentinel-2⏸<br/>學區⏸ 利率政策⏸ 建商資料⏸<br/>新聞／公告事件⏸"]
   end
 
@@ -250,6 +250,8 @@ Session 結束時：
 - 2026-12-18：Silver 由 dbt 建置（`scripts.build_silver`），app 讀 `CURRENT` 指向的 build，`revision` 為 build ID；`CURRENT` 只在 dbt build（含 data tests）通過後移動，app 不需重啟。
 - 2026-12-18：成屋、預售、租賃共用一個 candidates macro，只有市場參數不同；訓練改讀 app 的預售登錄。
 - 2026-12-18：MOA 以一次唯讀拍攝匯出 Parquet 並記 SHA-256，不複製 SQLite，也不用 DuckDB sqlite extension 讀取。
+- 2026-12-21：`fct_deals` 帶出實價登錄的分區原文與粗分類 `zone_group`；成屋、預售約 99% 有值，租賃不足，不做分區統計。
+- 2026-12-21：捷運、輕軌、臺鐵、高鐵車站位置採 NLSC 開放資料，不用 TDX；通車日與核定日人工查證，存 dbt seed（`rail_segments`、`rail_stations`）。來源盤點見 [context-sources](../research/context-sources.md)。
 
 **服務與公開**
 - 2026-12-03：P0b 以 NLSC 村里界作第一個空間單位，村里年度中位數門檻 `n ≥ 5`；選里面板將在路名搜尋上線時換掉。

@@ -45,6 +45,8 @@ PRESALE_REQUIRED = tuple(c for c in (*RESALE_REQUIRED, REMARK) if c != "建築�
 # required columns, optional columns (String when present) per market
 SCHEMAS = {"sales": ((*RESALE_REQUIRED, REMARK), (CANCEL,)), "presale": (PRESALE_REQUIRED, (CANCEL,)),
            "rent": (RENT_REQUIRED, RENT_LEASE)}
+# Reported zoning, optional in every market. Kept apart from the lease columns, whose absence decides what a lease is.
+ZONING = ("都市土地使用分區", "非都市土地使用分區", "非都市土地使用編定")
 # The app adds reported leases for the rent trend; training keeps verified whole-home leases only (2026-12-18:
 # training uses the app's presale registers too).
 PROFILES = {"app": {"include_reported": True}, "training": {"include_reported": False}}
@@ -151,6 +153,7 @@ def _check(path: Path, market: str, include_reported: bool) -> list[str] | None:
         if not include_reported:
             return None  # an old lease file without lease type adds no verified leases
         present = []
+    present += [c for c in ZONING if c in fields]
     if any(fields[c] != pl.String for c in (*required, *present)):
         raise BuildError(f"source schema fault in {release}: required columns must be text")
     return present
@@ -179,8 +182,8 @@ def prepare_inputs(sources: dict[str, list[Path]], archives, include_reported: b
             captured = index.get(path.parent.name, (None, None))[1]
             rows.append({"input_index": len(rows), "market": market, "path": str(path),
                          "release": path.parent.name, "captured_on": captured})
-        spec[market] = {"files": files, "columns": [*required, *optional],
-                        "absent": [c for c in optional if c not in present]}
+        spec[market] = {"files": files, "columns": [*required, *optional, *ZONING],
+                        "absent": [c for c in (*optional, *ZONING) if c not in present]}
     frame = pl.DataFrame(rows, schema={"input_index": pl.Int64, "market": pl.String, "path": pl.String,
                                        "release": pl.String, "captured_on": pl.Date})
     captured = [c for _path, c in index.values() if c is not None]

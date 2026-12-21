@@ -36,4 +36,23 @@ CREATE OR REPLACE MACRO lvr_area_name(x) AS CASE
     WHEN suffix(x, '不動產租賃') THEN left(x, length(x) - 5)
     ELSE x END;
 CREATE OR REPLACE MACRO lvr_area(description) AS lvr_area_name(replace(py_text(description), '台', '臺'));
+-- Zoning text without its parentheses (two levels, either width): Taipei writes the former zone inside them.
+CREATE OR REPLACE MACRO zone_outside(t) AS regexp_replace(regexp_replace(t, '[(（][^()（）]*[)）]', '', 'g'), '[(（][^()（）]*[)）]', '', 'g');
+-- The same text with only the parentheses that name a former zone (原屬) removed.
+CREATE OR REPLACE MACRO zone_without_former(t) AS regexp_replace(t, '[(（][^()（）]*原屬([^()（）]|[(（][^()（）]*[)）])*[)）]', '', 'g');
+CREATE OR REPLACE MACRO zone_class(t) AS CASE
+    WHEN regexp_matches(t, '^住|住宅') AND regexp_matches(t, '商業|住.{0,3}商([^務]|$)') THEN 'mixed'
+    WHEN regexp_matches(t, '^住|住宅') THEN 'residential'
+    WHEN regexp_matches(t, '^商([一二三四五六0-9。]|$)|商業') THEN 'commercial'
+    WHEN regexp_matches(t, '^工。?$|工業') THEN 'industrial'
+    WHEN regexp_matches(t, '^農。?$|農業') THEN 'agricultural'
+    ELSE 'other' END;
+CREATE OR REPLACE MACRO zone_free_text(urban) AS regexp_replace(py_text(urban), '^都市[：:](其他[：:])?', '');
+-- Coarse group of the reported zoning; NULL means the registry gave none. The urban zone counts when both are filled.
+CREATE OR REPLACE MACRO lvr_zone_group(urban, rural) AS CASE
+    WHEN py_text(urban) = '' AND py_text(rural) = '' THEN NULL
+    WHEN py_text(urban) = '' OR starts_with(py_text(urban), '非都市') THEN 'non_urban'
+    WHEN zone_class(py_text(zone_outside(zone_free_text(urban)))) <> 'other'
+        THEN zone_class(py_text(zone_outside(zone_free_text(urban))))
+    ELSE zone_class(py_text(zone_without_former(zone_free_text(urban)))) END;
 {% endmacro %}

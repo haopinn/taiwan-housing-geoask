@@ -140,6 +140,77 @@ def test_area_name_is_python(con, head, suffix, tail):
     assert scalar(con, "select lvr_area(?)", description) == ref_area(description)
 
 
+ZONE_GROUPS = {"residential", "commercial", "industrial", "agricultural", "mixed", "other", "non_urban"}
+# One plain spelling per urban group, with the prefix and the full stop the registry adds to free text.
+PLAIN_ZONES = {"住": "residential", "都市：其他:第三種住宅區": "residential", "商": "commercial",
+               "都市：其他:第參種商業區": "commercial", "工": "industrial", "都市：其他:乙種工業區": "industrial",
+               "農": "agricultural", "都市：其他:農業區": "agricultural", "都市：其他:住商混合區": "mixed",
+               "其他": "other", "都市：其他:道路用地": "other"}
+FORMER = "(原屬第參種住宅區及第貳種商業區(均應依都市計畫說明書圖規定辦理))"
+
+
+def zone_group(connection, urban, rural=None):
+    return scalar(connection, "select lvr_zone_group(?, ?)", urban, rural)
+
+
+@pytest.mark.parametrize(("urban", "rural", "expected"), [
+    ("住", None, "residential"),
+    ("都市：其他:第三種住宅區。", "", "residential"),
+    ("都市：其他:住宅區(住一)", "", "residential"),
+    ("都市：其他:第二種特定商業專用區", "", "commercial"),
+    ("都市：其他:第參種商業區(依都市計畫說明書圖規定辦理，始得作第參種商業區使用)(原屬第參種住宅區)。", "", "commercial"),
+    ("都市：其他:生活服務區(第一種商業)", "", "commercial"),
+    ("都市：其他:第參種商業區(原屬第參之壹種住宅區)及第三種住宅區。", "", "mixed"),
+    ("都市：其他:住商混合區", "", "mixed"),
+    ("都市：其他:住+商", "", "mixed"),
+    ("都市：其他:住二，商二", "", "mixed"),
+    ("都市：其他:住宅區(供商務住宅使用)。", "", "residential"),
+    ("都市：其他:科技商務服務專用區", "", "other"),
+    ("都市：其他:特定專用區(原屬第參種住宅區)", "", "other"),   # the former zone never decides
+    ("都市：其他:", "", "other"),
+    ("工", "", "industrial"),
+    ("農", "", "agricultural"),
+    ("", "鄉村區", "non_urban"),
+    ("非都市：其他:鄉村區", "", "non_urban"),
+    ("住", "鄉村區", "residential"),                            # both filled: the urban zone counts
+    ("", "", None),
+    (None, None, None),
+    (" \u3000", "\t", None),
+])
+def test_zone_group_worked_examples(con, urban, rural, expected):
+    assert zone_group(con, urban, rural) == expected
+
+
+@settings(max_examples=400, deadline=None)
+@given(urban=st.one_of(st.none(), st.text(alphabet="住商工農業宅區都市非其他原屬第三種()（）：:。+ \u3000", max_size=16)),
+       rural=st.one_of(st.none(), st.sampled_from(["", " ", "鄉村區", "特定農業區"])))
+def test_zone_group_is_null_only_without_text(con, urban, rural):
+    group = zone_group(con, urban, rural)
+    assert (group is None) == (ref_text(urban) == "" and ref_text(rural) == "")
+    assert group is None or group in ZONE_GROUPS
+
+
+ZONE_VARIANTS = st.tuples(st.sampled_from(sorted(PLAIN_ZONES)), st.sampled_from(["", FORMER, FORMER.replace("(", "（").replace(")", "）")]),
+                          st.sampled_from(["", "。", " ", "\u3000"]))
+
+
+@settings(max_examples=200, deadline=None)
+@given(variant=ZONE_VARIANTS)
+def test_a_former_zone_or_punctuation_never_changes_the_group(con, variant):
+    plain, former, tail = variant
+    assert zone_group(con, plain + former + tail) == PLAIN_ZONES[plain]
+
+
+def test_the_zone_property_catches_reading_the_former_zone():
+    """Mutation check: when parentheses are kept, a commercial lot that used to be residential turns into mixed."""
+    broken = duckdb.connect()
+    sql = macro_sql()
+    line = next(x for x in sql.splitlines() if "MACRO zone_outside(" in x)
+    broken.execute(sql.replace(line, "CREATE OR REPLACE MACRO zone_outside(t) AS t;"))
+    plain, former, _ = find(ZONE_VARIANTS, lambda v: zone_group(broken, v[0] + v[1] + v[2]) != PLAIN_ZONES[v[0]])
+    assert former and PLAIN_ZONES[plain] != "mixed"
+
+
 def test_the_properties_catch_an_ascii_only_strip():
     """Mutation check: with DuckDB's trim() in place of py_strip the text property finds a counterexample."""
     broken = duckdb.connect()
