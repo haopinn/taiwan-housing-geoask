@@ -1,0 +1,43 @@
+segment_id,system,line,segment,status,feasibility_approved_on,plan_approved_on,opened_on,feasibility_source,plan_source,opened_source,checked_on,note
+TRTC-BEFORE-2017,臺北捷運,,2016 年底前通車的全部路段,opened_before_2017,,,,,,,2026-12-21,各路段實際通車日未查；成交資料從 2017 年開始
+TRTC-R01,臺北捷運,淡水信義線,信義線東延段（廣慈/奉天宮）,opened,,,2026-08-30,,,https://cna.com.tw/news/ahel/202608300170.aspx https://news.tvbs.com.tw/life/4010084,2026-12-21,
+NTMC-Y07-Y20,新北捷運,環狀線,第一階段（大坪林－新北產業園區）,opened,,,2020-01-31,,,https://news.pts.org.tw/article/464655 https://www-ws.gov.taipei/001/Upload/388/relfile/19519/8167072/b5669366-882f-4b20-95fc-10588e4d3df1.pdf,2026-12-21,2020-01-19 起開放民眾試乘
+NTMC-V01-V11,新北捷運,淡海輕軌,綠山線（紅樹林－崁頂）,opened,,,2018-12-23,,,https://news.tvbs.com.tw/life/1052928 https://www.thenewslens.com/article/110809,2026-12-21,12-23 晚間通車典禮，12-24 起開放民眾搭乘
+NTMC-V26-V28,新北捷運,淡海輕軌,藍海線第一期（淡水漁人碼頭－台北海洋大學）,opened,,,2020-11-15,,,https://www.setn.com/klist/355491 https://www.storm.mg/article/3174260,2026-12-21,
+NTMC-K1-K9,新北捷運,安坑輕軌,全線（雙城－十四張）,opened,,,2023-02-10,,,https://www.cna.com.tw/news/ahel/202302100082.aspx https://www.thenewslens.com/article/180943,2026-12-21,通車日起免費試營運至 2023-03-12
+NTMC-LB01-LB12,新北捷運,三鶯線,全線（頂埔－鶯桃福德）,opened,,,2026-06-30,,,https://www.ey.gov.tw/Page/5C0ED08BC3240B/c7a9e0ba-c161-4553-9c03-8d42604acfbd https://udn.com/news/story/7323/9590253,2026-12-21,通車日起免費試營運
+TYMC-A1-A21,桃園捷運,機場捷運,台北車站－環北,opened,,,2017-03-02,,,https://www.ey.gov.tw/Page/5A8A0CB5B41DA11E/93c734c7-435f-47cd-b7d0-0d3b4f8ff11d https://newtalk.tw/news/view/2017-02-26/82307,2026-12-21,2017-02-16 起開放自由試乘
+TYMC-A22,桃園捷運,機場捷運,老街溪,opened,,,2023-07-31,,,https://www.ey.gov.tw/Page/5C0ED08BC3240B/d37e4d77-d340-4e4a-8cd7-1aac58a0dba3 https://city.gvm.com.tw/article/104795,2026-12-21,
+TMRT-GREEN,臺中捷運,綠線,北屯總站－高鐵臺中站,opened,,,2021-04-25,,,https://news.pts.org.tw/article/516505 https://www.nownews.com/news/5247735,2026-12-21,2020-11-16 起試營運後停駛，2021-03-25 恢復試營運
+KRTC-BEFORE-2017,高雄捷運,紅線、橘線,2016 年底前通車的紅線與橘線,opened_before_2017,,,,,,,2026-12-21,各路段實際通車日未查；成交資料從 2017 年開始
+KRTC-C1-C8,高雄捷運,環狀輕軌,籬仔內－高雄展覽館,opened_before_2017,,,,,,,2026-12-21,2017-02 報導已營運至 C8；實際通車日未查
+KRTC-C9-C12,高雄捷運,環狀輕軌,旅運中心－駁二大義,opened,,,2017-06-30,,,https://zh.wikipedia.org/wiki/高雄環狀輕軌 https://www.cna.com.tw/news/ahel/201706260122.aspx,2026-12-21,確切日期只見於維基百科；中央社 06-26 報導獲准營運並預計月底延駛
+KRTC-C13-C14,高雄捷運,環狀輕軌,駁二蓬萊－哈瑪星,opened,,,2017-09-26,,,https://orgws.kcg.gov.tw/001/KcgOrgUploadFiles/412/relfile/74415/220876/20410957-f7ab-4c3a-b136-36a7029d16a2.doc https://newtalk.tw/news/view/2017-09-26/98884,2026-12-21,
+KRTC-C15-C17-C32-C37,高雄捷運,環狀輕軌,大南環新增 9 站,opened,,,2021-01-12,,,https://www.ctee.com.tw/news/20210112700568-430601 https://zh.wikipedia.org/wiki/高雄環狀輕軌,2026-12-21,第二來源為維基百科
+KRTC-C18-C20,高雄捷運,環狀輕軌,鼓山－臺鐵美術館,opened,,,2021-12-16,,,https://www.cna.com.tw/news/ahel/202112140025.aspx https://www.ctee.com.tw/news/20211216701362-431401,2026-12-21,
+KRTC-C21-C24,高雄捷運,環狀輕軌,美術館－愛河之心,opened,,,2022-10-05,,,https://news.pts.org.tw/article/603141 https://www.ctee.com.tw/news/20221005701096-431401,2026-12-21,
+KRTC-C25-C31,高雄捷運,環狀輕軌,新上國小－聖功醫院（成圓）,opened,,,2024-01-01,,,https://orgws.kcg.gov.tw/001/KcgOrgUploadFiles/412/relfile/74415/357739/c3e9fcc8-a04b-473b-95be-952af71d7b85.pdf https://newtalk.tw/news/view/2024-01-01/903163,2026-12-21,
+KRTC-RK1,高雄捷運,紅線,岡山路竹延伸線第一階段（岡山車站）,opened,,,2024-06-30,,,https://news.ltn.com.tw/news/life/breakingnews/5518691 https://n.yam.com/Article/20240630580795,2026-12-21,通車日起免費試營運，2024-09-01 起收費
+TRA-BEFORE-2017,臺鐵,,2016 年底前啟用的車站,opened_before_2017,,,,,,,2026-12-21,各站啟用日未查；高架化、地下化或搬遷不另記，臺南新站於 2026-10 啟用，座標仍是圖資所載位置
+TRA-1140,臺鐵,縱貫線,新富,opened,,,2017-09-06,,,https://zh.wikipedia.org/wiki/新富車站,2026-12-21,只見於維基百科
+TRA-6200,臺鐵,臺東線,林榮新光,opened,,,2018-07-10,,,https://news.pts.org.tw/article/399343 https://news.tvbs.com.tw/life/944943,2026-12-21,
+TRA-KAOHSIUNG-7,臺鐵,縱貫線、屏東線,高雄鐵路地下化新增 7 站,opened,,,2018-10-14,,,https://newtalk.tw/news/view/2018-10-14/152569 https://www.ey.gov.tw/Page/448DE008087A1971/28b2cb8a-f5ce-479a-861a-db9fc5da6d12,2026-12-21,
+TRA-TAICHUNG-5,臺鐵,臺中線,臺中鐵路高架化新增 5 站,opened,,,2018-10-28,,,https://news.pts.org.tw/article/411169 https://zh.wikipedia.org/wiki/松竹車站,2026-12-21,第二來源為維基百科
+TRA-1075,臺鐵,縱貫線,鳳鳴（臨時站）,opened,,,2024-11-30,,,https://www.cna.com.tw/news/ahel/202411300095.aspx https://zh.wikipedia.org/wiki/鳳鳴車站,2026-12-21,永久站未完工；第二來源為維基百科
+TRA-1105,臺鐵,縱貫線,平鎮（臨時站）,opened,,,2026-10-03,,,https://cna.com.tw/news/ahel/202610030094.aspx https://www.setn.com/ampnews/1916707,2026-12-21,永久站未完工
+THSR-BEFORE-2017,高鐵,,全線 12 站,opened_before_2017,,,,,,,2026-12-21,最後啟用的是南港站，2016-07-01
+NEW-XIDONG,新北捷運,汐止東湖線,全線,approved,,2023-01-13,,,https://news.pts.org.tw/article/618915,,2026-12-21,沒有獨立的可行性核定日；前身民生汐止線可行性研究於 2011-12-19 核定
+NEW-KEELUNG,新北捷運,基隆捷運,第一階段（南港－八堵）,approved,2019-04-10,2024-01-31,,https://udd.gov.taipei/assets/7xgkepdkey1BM8DzBkqDCo/attachs/座談會傳單.pdf,https://www.dorts.ntpc.gov.tw/cdn/file/20240906/9c31cf44-34d2-4323-bc47-c3f3f821f526.pdf,,2026-12-21,行政院長 2022-02-22 先宣布計畫定案；修正後可行性研究與綜合規劃同日核定
+NEW-SANYING-BADE,新北捷運,三鶯線,延伸桃園八德,approved,2019-11-13,2025-08-01,,https://www.cna.com.tw/news/aloc/202403010296.aspx,https://udn.com/news/story/7324/9292011,,2026-12-21,
+NEW-CIRCLE-EAST,臺北捷運,環狀線,東環段,approved,,2023-03-29,,,https://www.ey.gov.tw/Page/9277F759E41CCD91/8bdc579d-fa2d-4568-b24d-6b329428ebd0,,2026-12-21,可行性研究 2020-01-06 經國發會審議通過；行政院核定日查無可靠來源
+NEW-GREEN-ZHONGLI,桃園捷運,綠線,延伸中壢,approved,2020-02-15,2023-12-29,,https://www.gvm.com.tw/article/106854,https://newtalk.tw/news/view/2024-01-02/903265,,2026-12-21,
+NEW-BROWN,桃園捷運,棕線,桃園車站－迴龍,approved,,2024-03-01,,,https://www.ey.gov.tw/Page/9277F759E41CCD91/b4a2ac4f-411f-4753-8504-adc6b1247742,,2026-12-21,可行性核定日查無可開啟的來源；原規劃為輕軌，綜合規劃改為中運量
+NEW-TAICHUNG-BLUE,臺中捷運,藍線,全線,approved,2018-10-03,2024-01-29,,https://www.rdec.taichung.gov.tw/media/670859/1100423-4-4臺中市捷運藍線綜合規劃及捷運橘線可行性評估專案報告-交通局-含補充資料.pdf,https://www.taichung.gov.tw/media/1307978/25捷工局.pdf,,2026-12-21,
+NEW-TAINAN-BLUE-1,臺南捷運,藍線,第一期,approved,2018-12-28,2025-10-21,,https://www.ey.gov.tw/File/C50EB29B6BD20D28,https://news.ltn.com.tw/news/life/breakingnews/5219082,,2026-12-21,
+NEW-KAOHSIUNG-YELLOW,高雄捷運,黃線,全線,approved,2019-05-24,2022-03-21,,https://orgws.kcg.gov.tw/001/KcgOrgUploadFiles/412/relfile/74415/357739/c3e9fcc8-a04b-473b-95be-952af71d7b85.pdf,https://orgws.kcg.gov.tw/001/KcgOrgUploadFiles/412/relfile/74415/357739/c3e9fcc8-a04b-473b-95be-952af71d7b85.pdf,,2026-12-21,行政院長 2022-03-20 先公開宣布核定
+NEW-XIAOGANG-LINYUAN,高雄捷運,紅線,小港林園線,approved,2021-12-17,2022-09-23,,https://orgws.kcg.gov.tw/001/KcgOrgUploadFiles/412/relfile/74415/357739/c3e9fcc8-a04b-473b-95be-952af71d7b85.pdf,https://orgws.kcg.gov.tw/001/KcgOrgUploadFiles/412/relfile/74415/357739/c3e9fcc8-a04b-473b-95be-952af71d7b85.pdf,,2026-12-21,
+NEW-GANGSHAN-LUZHU-2A,高雄捷運,紅線,岡山路竹延伸線第二 A 階段（RK1－RK6）,approved,,2021-03-04,,,https://orgws.kcg.gov.tw/001/KcgOrgUploadFiles/412/relfile/74415/357739/c3e9fcc8-a04b-473b-95be-952af71d7b85.pdf,,2026-12-21,可行性核定日未查
+NEW-GANGSHAN-LUZHU-2B,高雄捷運,紅線,岡山路竹延伸線第二 B 階段（RK6－RK8）,approved,,2023-04-12,,,https://orgws.kcg.gov.tw/001/KcgOrgUploadFiles/412/relfile/74415/357739/c3e9fcc8-a04b-473b-95be-952af71d7b85.pdf,,2026-12-21,可行性核定日未查
+NEW-WUTAI,新北捷運,五股泰山輕軌,全線,feasibility,2023-04-14,,,https://www.dorts.ntpc.gov.tw/cdn/file/20240207/fa8e2c8e-f5a2-4901-ae01-ed1b194225f0.pdf,,,2026-12-21,綜合規劃仍在中央審查
+NEW-TAICHUNG-GREEN-EXT,臺中捷運,綠線,延伸大坑及彰化,feasibility,2024-01-31,,,https://www.taichung.gov.tw/media/1307978/25捷工局.pdf,,,2026-12-21,
+NEW-TAICHUNG-ORANGE,臺中捷運,橘線,臺中國際機場捷運,feasibility,2026-08-18,,,https://money.udn.com/money/story/7307/9711756,,,2026-12-21,行政院原則同意

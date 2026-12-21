@@ -66,7 +66,11 @@
         CAST(0 AS DOUBLE) as park_ntd, CAST(0 AS DOUBLE) as park_sqm,
         {%- endif %}
         {% if m.completion %}py_roc_date(py_text(r."建築完成年月")){% else %}CAST(NULL AS DATE){% endif %} as completed,
-        py_int(py_text(r."建物現況格局-房")) as rooms
+        py_int(py_text(r."建物現況格局-房")) as rooms,
+        nullif(py_text(r."都市土地使用分區"), '') as urban_zone,
+        nullif(py_text(r."非都市土地使用分區"), '') as rural_zone,
+        nullif(py_text(r."非都市土地使用編定"), '') as land_use,
+        lvr_zone_group(r."都市土地使用分區", r."非都市土地使用分區") as zone_group
     from {{ ref('stg_silver__' ~ m.input) }} r
     join inputs i on i.path = r.filename
     cross join notes n
@@ -117,6 +121,7 @@
 {{ name }}_candidates as (
     select market_input, market, county, town, record_id, release, row_id, released, trade_date,
         input_index, file_row_number, special, base_reason,
+        urban_zone, rural_zone, land_use, zone_group,  -- not in the signature: a respelled zone is no conflict
         {% if m.verifies_lease %}case when verified_whole then 'rent' else 'rent_reported' end
         {%- elif m.presale_by_completion %}case when base_reason is null and completed is not null
             and completed > trade_date then 'presale' else market end

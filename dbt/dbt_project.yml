@@ -44,3 +44,13 @@ seeds:
         +column_types: {kind: varchar, low: double, high: double}
       silver_cancel_none:
         +column_types: {value: varchar}
+    # Hand-checked reference tables. Not tagged silver: CI and run_lvr_pipeline build and test them, the daily build does not.
+    reference:
+      rail_segments:
+        +column_types: {segment_id: varchar, system: varchar, line: varchar, segment: varchar, status: varchar,
+                        feasibility_approved_on: date, plan_approved_on: date, opened_on: date,
+                        feasibility_source: varchar, plan_source: varchar, opened_source: varchar, checked_on: date,
+                        note: varchar}
+      rail_stations:
+        +column_types: {station_id: varchar, system: varchar, code: varchar, name: varchar, segment_id: varchar,
+                        x: double, y: double}
