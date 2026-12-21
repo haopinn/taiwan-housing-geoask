@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import csv
 import io
+import json
 import os
 import re
 import sqlite3
@@ -98,6 +99,9 @@ def main(argv: list[str] | None = None) -> int:
     rows = collect(args.db)
     for row in rows:
         print(_line(row))
+    # One line for the host's crawler monitor, which reads it from journald. Counts and error types only.
+    print(json.dumps({"event": "crawler_run", "new": sum(row["new"] for row in rows),
+                      "feeds": {row["feed"]: {"new": row["new"], "error": row["error"]} for row in rows}}))
     return 1 if any(row["error"] for row in rows) else 0
 
 

@@ -1,5 +1,6 @@
 import contextlib
 import io
+import json
 import re
 import sqlite3
 import stat
@@ -214,26 +215,31 @@ class CommandTests(Base):
         with mock.patch("urllib.request.urlopen", urlopen), contextlib.redirect_stdout(out), \
                 contextlib.redirect_stderr(out):
             code = news.main(["--db", str(self.db)])
-        return code, out.getvalue(), requests
+        *lines, summary = out.getvalue().splitlines()
+        return code, lines, json.loads(summary), requests
 
     def test_success_prints_one_line_per_feed(self):
-        code, out, requests = self.run_main()
+        code, lines, summary, requests = self.run_main()
         self.assertEqual(code, 0)
-        self.assertEqual({line.split()[0]: line.split()[1:] for line in out.splitlines()},
+        self.assertEqual({line.split()[0]: line.split()[1:] for line in lines},
                          {feed: ["total=1", "new=1", "known=0", "skipped=0", "invalid=0"] for feed in FEEDS})
+        self.assertEqual(summary, {"event": "crawler_run", "new": len(FEEDS),
+                                   "feeds": {feed: {"new": 1, "error": None} for feed in FEEDS}})
         self.assertEqual({timeout for _, timeout in requests}, {30})
         self.assertEqual({request.get_header("User-agent") for request, _ in requests}, {"rss-fetch/1.0"})
 
     def test_failure_exits_nonzero_without_leaking_content(self):
-        code, out, _ = self.run_main(cna_local=TimeoutError("https://example.invalid/t"),
+        code, printed, summary, _ = self.run_main(cna_local=TimeoutError("https://example.invalid/t"),
                                      moi_news=rss(item("機密標題", guid="1"), item("", guid="2")))
         self.assertEqual(code, 1)
-        lines = {line.split()[0]: line.split(maxsplit=1)[1] for line in out.splitlines()}
+        lines = {line.split()[0]: line.split(maxsplit=1)[1] for line in printed}
         self.assertEqual(lines["cna_local"], "FAILED TimeoutError")
         self.assertEqual(lines["moi_news"],
                          "total=2 new=1 known=0 skipped=0 invalid=1 FAILED 1 without title or link")
         self.assertEqual(len(lines), len(FEEDS))
-        self.assertIsNone(re.search(r"https?:|機密標題|摘要", out))
+        self.assertEqual({feed: row["error"] for feed, row in summary["feeds"].items() if row["error"]},
+                         {"cna_local": "TimeoutError", "moi_news": "1 without title or link"})
+        self.assertIsNone(re.search(r"https?:|機密標題|摘要", "\n".join(printed) + json.dumps(summary, ensure_ascii=False)))
 
     def test_fetch_rejects_a_body_cut_short(self):
         with mock.patch("urllib.request.urlopen", lambda *a, **k: Response(b"half", missing=4)):
