@@ -196,7 +196,7 @@ sequenceDiagram
 | Layer | 已採用 | 規劃 | 延後 |
 |---|---|---|---|
 | 環境 | Python 3.12、uv | | |
-| Storage / Engine | Parquet、DuckDB、dbt-duckdb、Polars | dbt-duckdb `external`（Parquet 產物）、DuckDB Spatial、H3 | GeoParquet |
+| Storage / Engine | Parquet、DuckDB、dbt-duckdb（`external` 產出 Parquet）、Polars | DuckDB Spatial、H3 | GeoParquet |
 | Orchestration | scripts + systemd user units、每日 dbt build（systemd timer） | | Dagster |
 | DQ | dbt tests、pytest | Pandera | |
 | Spatial | NLSC 界線、GeoPandas、Shapely、pyproj | PySAL（Moran／LISA） | PyKrige／GSTools |
