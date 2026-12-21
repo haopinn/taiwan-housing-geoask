@@ -15,6 +15,7 @@ pytest.importorskip("geopandas")
 
 from app.analysis_query import DealBook  # noqa: E402
 from app.silver import load_silver, load_training  # noqa: E402
+from scripts import build_silver  # noqa: E402
 from scripts.build_silver import build, current_build, prune  # noqa: E402
 from scripts.geocode_moa_locations import classify, location_key  # noqa: E402
 from scripts.moa_villages import BuildError, load_boundary  # noqa: E402
@@ -411,3 +412,11 @@ def test_silver_manifest_sources_exposures_and_row_counts(built):
         assert set(manifest["exposures"][exposure + "p0b_application"]["depends_on"]["nodes"]) == app_dependencies
         assert set(manifest["exposures"][exposure + "valuation_training"]["depends_on"]["nodes"]) == training_dependencies
         assert "PASS assert_silver_source_staging_counts" in (build_dir / "dbt-build.log").read_text()
+
+
+def test_main_reports_the_row_counts_of_the_build_in_its_last_line(tmp_path, monkeypatch, capsys):
+    pl.DataFrame({"id": [1, 2, 3]}).write_parquet(tmp_path / "fct_deals.parquet")
+    pl.DataFrame({"id": [1, 2]}).write_parquet(tmp_path / "fct_located_deals.parquet")
+    monkeypatch.setattr(build_silver, "build", lambda *args: tmp_path)
+    assert build_silver.main([]) == 0
+    assert json.loads(capsys.readouterr().out.splitlines()[-1]) == {"event": "crawler_run", "deals": 3, "located": 2}

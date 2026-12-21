@@ -351,6 +351,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ERROR: {error}", file=sys.stderr)
         return 1
     print(f"silver build: {build_dir}")
+    # One line for the host's crawler monitor, which reads it from journald.
+    deals, located = (pl.scan_parquet(build_dir / f"{mart}.parquet").select(pl.len()).collect().item()
+                      for mart in ("fct_deals", "fct_located_deals"))
+    print(json.dumps({"event": "crawler_run", "deals": deals, "located": located}))
     return 0
 
 
