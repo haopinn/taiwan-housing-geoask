@@ -183,5 +183,5 @@ uv run --locked --extra p0b python -m evals.text_to_sql.run_eval --output NEW.js
 
 ## 之後：M04 捷運距離特徵（④、⑤；M04；P1、P2，H3）
 
-- 捷運站點與通車史（Tier 1）做成 dbt 第一張 Gold point-in-time 特徵表：估價日只用已通車的站。
+- 捷運站點與通車史（Tier 1）做成 dbt 第一張 Gold point-in-time 特徵表：估價日只用已通車的站。來源為 seed `rail_stations`、`rail_segments`；要篩 `system`，不混入臺鐵與高鐵。
 - Ablation：時間、空間區塊、時空留出的 MAPE；空間區塊改善最關鍵。未改善就記錄為不採用。

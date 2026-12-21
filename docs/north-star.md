@@ -53,7 +53,7 @@ flowchart TB
   subgraph SRC["① 資料來源"]
     direction LR
     S0["Tier 0 交易<br/>實價登錄 買賣✅（2017 起） 租賃🟡 預售🟡<br/>土地／建物／車位明細✅"]
-    S1["Tier 1 空間脈絡<br/>NLSC 行政界✅ 地籍／國土利用⬜<br/>都市計畫分區⬜ TDX 捷運站點⬜ 捷運通車史✅<br/>戶政人口⬜ OSM／Overture⬜ 商工⬜"]
+    S1["Tier 1 空間脈絡<br/>NLSC 行政界✅ 地籍／國土利用⬜<br/>都市計畫分區圖⬜ 軌道車站（NLSC）✅ 捷運通車史✅<br/>戶政人口⬜ OSM／Overture⬜ 商工⬜"]
     S2["Tier 2 進階（需 ablation 證明價值）<br/>淹水／液化⏸ DEM⏸ Sentinel-2⏸<br/>學區⏸ 利率政策⏸ 建商資料⏸<br/>新聞／公告事件⏸"]
   end
 
@@ -137,7 +137,7 @@ flowchart TB
 
 | Workflow | 負責 | 現況 → 目標 |
 |---|---|---|
-| Data（ingest、ETL、DQ、訓練） | 產生可重建的 Gold 層與模型 | `scripts/` + systemd ✅ → 每日 dbt build（systemd timer）⬜ → Dagster ⏸（等到多個來源有排程依賴時再導入） |
+| Data（ingest、ETL、DQ、訓練） | 產生可重建的 Gold 層與模型 | `scripts/` + systemd ✅ → 每日 dbt build（systemd timer）✅ → Dagster ⏸（等到多個來源有排程依賴時再導入） |
 | Application agent（使用者查詢） | 規劃、呼叫 tool、驗證、輸出 spec | LangGraph + pydantic-ai 🟡（落釘多輪問答已上線；AnalysisPlan、DashboardSpec 待做） |
 | Development agent（寫程式、研究） | 開發本 repo | Claude Code / Pi + subagents，讀 `AGENTS.md` |
 
@@ -196,8 +196,8 @@ sequenceDiagram
 | Layer | 已採用 | 規劃 | 延後 |
 |---|---|---|---|
 | 環境 | Python 3.12、uv | | |
-| Storage / Engine | Parquet、DuckDB、dbt-duckdb、Polars | dbt-duckdb `attach`（MOA SQLite 快照）與 `external`（Parquet 產物）、DuckDB Spatial、H3 | GeoParquet |
-| Orchestration | scripts + systemd user units | 每日 dbt build（systemd timer） | Dagster |
+| Storage / Engine | Parquet、DuckDB、dbt-duckdb、Polars | dbt-duckdb `external`（Parquet 產物）、DuckDB Spatial、H3 | GeoParquet |
+| Orchestration | scripts + systemd user units、每日 dbt build（systemd timer） | | Dagster |
 | DQ | dbt tests、pytest | Pandera | |
 | Spatial | NLSC 界線、GeoPandas、Shapely、pyproj | PySAL（Moran／LISA） | PyKrige／GSTools |
 | ML | scikit-learn（單一模型）、MLflow（本機 SQLite） | LightGBM／CatBoost | PyTorch Geometric |
@@ -224,10 +224,12 @@ Session 結束時：
 ## 7. 待決事項
 
 - **MOA／TGOS 批次授權與額度：** 正式啟用條件見 `research/overnight-address-geocoding.md`。公開實例改為只顯示彙總後風險縮小，但該實作排在 P2c；在那之前公開 demo 仍送出 MOA 定位的逐筆點，屬已知風險。
-- **都市計畫分區與國土利用圖資：** vector bulk download、歷史版本與再散布授權尚未逐一查證。
-- **事件、人口與捷運資料：** 新聞與政府公告的使用條款、戶政人口統計的格式與授權、TDX 站點與各路線通車日，在事件研究與捷運特徵開工前逐一查證。
+- **都市計畫分區圖與國土利用圖資：** 免費圖層目前找到臺北、新北的都市計畫分區圖，以及 18 縣市的非都市分區圖（112 年），授權允許再散布，但須標示來源。全國都市計畫圖層與國土利用現況圖須付費，歷史版本未找到。暫不付費；需要查詢「沒有成交的土地」時再決定。
+- **新聞與政府公告：** 中央社與 ETtoday 的條款已讀，用途限非商業，中央社禁止引用全文。內政部、臺北市、新北市與央行 feed 的條款未查，公開使用或交給 LLM 抽取事件前要查完。P2-R 的人工事件表只記名稱、日期與連結，不受影響。
 
 已結案（2026-12-16）：MVP 地理範圍定為臺灣本島 19 縣市、近 10 年；地址為區間門牌的成交無法辨識棟，按路段統計；門牌 precision 分 `building`／`road_center`（同座標被 5 棟以上共用）並記 `provider`；公開 demo 流量只有使用者本人與 recruiter，維持 OSM 官方 tile 並附 attribution，自架 PMTiles 進 backlog。
+
+已結案（2026-12-21）：軌道車站採 NLSC，通車日存 dbt seed；22 個通車日中有 2 個只有維基百科來源（臺鐵新富、高雄輕軌 C9–C12）。村里人口、教育、所得的格式與授權已確認（政府資料開放授權條款第 1 版）；各期公布日未查，當特徵前要補。
 
 ## 8. 有效決策與 backlog
 
@@ -252,6 +254,7 @@ Session 結束時：
 - 2026-12-18：MOA 以一次唯讀拍攝匯出 Parquet 並記 SHA-256，不複製 SQLite，也不用 DuckDB sqlite extension 讀取。
 - 2026-12-21：`fct_deals` 帶出實價登錄的分區原文與粗分類 `zone_group`；成屋、預售約 99% 有值，租賃不足，不做分區統計。
 - 2026-12-21：捷運、輕軌、臺鐵、高鐵車站位置採 NLSC 開放資料，不用 TDX；通車日與核定日人工查證，存 dbt seed（`rail_segments`、`rail_stations`）。來源盤點見 [context-sources](../research/context-sources.md)。
+- 2026-12-21：都市計畫分區圖暫不付費取得，先用成交自帶的分區（§7）。
 
 **服務與公開**
 - 2026-12-03：P0b 以 NLSC 村里界作第一個空間單位，村里年度中位數門檻 `n ≥ 5`；選里面板將在路名搜尋上線時換掉。
