@@ -102,5 +102,5 @@ jobs:
 
       - name: Run tests
         env:
-          SKIP_UNAFFECTED_DBT_TESTS: ${{ github.event_name == 'pull_request' }}
+          SKIP_UNAFFECTED_TESTS: ${{ github.event_name == 'pull_request' }}
         run: uv run --locked --all-extras --with pytest python -m pytest -q -rs tests

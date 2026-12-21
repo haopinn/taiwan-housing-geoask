@@ -1,17 +1,22 @@
-"""Which changes make a pull request run the dbt tests (tests/conftest.py). Wrongly skipping one hides a broken build."""
+"""Which tests a pull request runs (tests/conftest.py). Wrongly skipping one hides a broken change until main."""
 import subprocess
+from pathlib import Path
 
 import pytest
 
-from conftest import DBT_TESTS, affected_tests, changed_files
+from conftest import DBT_TESTS, changed_files, skip_reason
 
+EVERY = {path.name for path in Path(__file__).parent.glob("test_*.py")}
 ALL = set(DBT_TESTS)
 DEMO = {"test_demo.py"}
 SILVER = ALL - {"test_parquet_dbt_pipeline.py"}   # the pipeline test builds one release and never imports Silver
 
 
+def running(changed):
+    return {name for name in EVERY if skip_reason(name, changed) is None}
+
+
 @pytest.mark.parametrize(("changed", "expected"), [
-    (["docs/north-star.md", "README.md", "docs/images/map.gif"], set()),
     (["scripts/fetch_news_rss.py", "tests/test_news_rss.py", "systemd/house-pricing-news-rss.timer"], set()),
     (["evals/text_to_sql/cases.yaml", "research/plot.png", ".agents/skills/x/run.sh"], set()),
     (["app/p0b.py"], DEMO),
@@ -34,14 +39,22 @@ SILVER = ALL - {"test_parquet_dbt_pipeline.py"}   # the pipeline test builds one
     ([".github/workflows/ci.yml"], ALL),
     (["a_new.kind"], ALL),
     (["docs/north-star.md", "dbt/dbt_project.yml"], ALL),  # one relevant file is enough
+    (["docs/north-star.md", "scripts/fetch_news_rss.py"], set()),
+    ([], set()),
 ])
-def test_a_change_runs_the_dbt_tests_it_can_affect(changed, expected):
-    assert affected_tests(changed) == expected
+def test_a_change_runs_the_dbt_tests_it_can_affect_and_every_other_test(changed, expected):
+    assert running(changed) == EVERY - ALL | expected
+
+
+@pytest.mark.parametrize("changed", [["docs/north-star.md"], ["README.md", "AGENTS.md"], ["docs/images/map.gif"],
+                                     ["research/notes.md", "docs/decision-log.md"]])
+def test_a_documentation_change_runs_only_the_tests_that_read_documentation(changed):
+    assert running(changed) == {"test_analysis_page.py"}
 
 
 @pytest.mark.parametrize("name", DBT_TESTS)
 def test_changing_a_dbt_test_file_runs_that_file(name):
-    assert name in affected_tests([f"tests/{name}"])
+    assert name in running([f"tests/{name}"])
 
 
 def test_changed_files_are_the_pull_requests_own_changes(tmp_path):
