@@ -1,6 +1,6 @@
-"""On pull requests, skip the test files that run dbt builds when the change cannot affect them.
+"""On pull requests, skip tests the change cannot affect: all but DOC_TESTS for documentation, else only dbt builds.
 
-CI sets SKIP_UNAFFECTED_DBT_TESTS=true for pull requests only, so pushes to main and local runs test everything.
+CI sets SKIP_UNAFFECTED_TESTS=true for pull requests only, so pushes to main and local runs test everything.
 """
 import ast
 import os
@@ -15,6 +15,7 @@ ROOT = TESTS.parent
 # Test files that run real dbt builds. One missing here is never skipped, only slow.
 DBT_TESTS = ("test_analysis_query.py", "test_demo.py", "test_parquet_dbt_pipeline.py", "test_rent_deals.py",
              "test_silver_build.py")
+DOC_TESTS = ("test_analysis_page.py",)   # test files that read docs/ or a Markdown file
 UNRELATED = ("docs/", "research/", "evals/", "systemd/", ".agents/")
 
 
@@ -38,6 +39,7 @@ def _imports(path: Path) -> list[Path]:
     return found
 
 
+@cache
 def modules(test_file: str) -> set[str]:
     """Every repository file a test file runs: itself, this conftest and all they import, as repository paths."""
     seen, todo = set(), [TESTS / test_file, Path(__file__).resolve()]
@@ -60,8 +62,17 @@ def affects(path: str, used: set[str]) -> bool:
     return not path.endswith(".md") and not path.startswith((*UNRELATED, "app/"))
 
 
-def affected_tests(changed: list[str]) -> set[str]:
-    return {name for name in DBT_TESTS if any(affects(path, used) for used in [modules(name)] for path in changed)}
+def is_documentation(path: str) -> bool:
+    return path.startswith("docs/") or (path.endswith(".md") and not path.startswith("dbt/"))   # dbt parses its Markdown
+
+
+def skip_reason(test_file: str, changed: list[str]) -> str | None:
+    """Why a pull request with these changed files skips a test file; None when it runs."""
+    if changed and all(map(is_documentation, changed)):
+        return None if test_file in DOC_TESTS else "this pull request only changes documentation"
+    if test_file not in DBT_TESTS or any(affects(path, modules(test_file)) for path in changed):
+        return None
+    return "this pull request does not touch what this dbt test file runs"
 
 
 def changed_files(repo: Path) -> list[str]:
@@ -73,9 +84,10 @@ def changed_files(repo: Path) -> list[str]:
 
 
 def pytest_collection_modifyitems(items):
-    if os.environ.get("SKIP_UNAFFECTED_DBT_TESTS") != "true":
+    if os.environ.get("SKIP_UNAFFECTED_TESTS") != "true":
         return
-    unaffected = set(DBT_TESTS) - affected_tests(changed_files(ROOT))
+    changed = changed_files(ROOT)
+    reasons = {name: skip_reason(name, changed) for name in {item.path.name for item in items}}
     for item in items:
-        if item.path.name in unaffected:
-            item.add_marker(pytest.mark.skip(reason="this pull request does not touch what this dbt test file runs"))
+        if reasons[item.path.name]:
+            item.add_marker(pytest.mark.skip(reason=reasons[item.path.name]))
