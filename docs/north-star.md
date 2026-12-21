@@ -54,7 +54,7 @@ flowchart TB
     direction LR
     S0["Tier 0 交易<br/>實價登錄 買賣✅（2017 起） 租賃🟡 預售🟡<br/>土地／建物／車位明細✅"]
     S1["Tier 1 空間脈絡<br/>NLSC 行政界✅ 地籍／國土利用⬜<br/>都市計畫分區圖⬜ 軌道車站（NLSC）✅ 捷運通車史✅<br/>戶政人口⬜ OSM／Overture⬜ 商工⬜"]
-    S2["Tier 2 進階（需 ablation 證明價值）<br/>淹水／液化⏸ DEM⏸ Sentinel-2⏸<br/>學區⏸ 利率政策⏸ 建商資料⏸<br/>新聞／公告事件⏸"]
+    S2["Tier 2 進階（需 ablation 證明價值）<br/>淹水／液化⏸ DEM⏸ Sentinel-2⏸<br/>學區⏸ 利率政策⏸ 建商資料⏸<br/>新聞／公告事件🟡（只收集）"]
   end
 
   subgraph ING["② Ingestion 與 Geocoding（Python scripts + systemd）"]
@@ -255,6 +255,7 @@ Session 結束時：
 - 2026-12-21：`fct_deals` 帶出實價登錄的分區原文與粗分類 `zone_group`；成屋、預售約 99% 有值，租賃不足，不做分區統計。
 - 2026-12-21：捷運、輕軌、臺鐵、高鐵車站位置採 NLSC 開放資料，不用 TDX；通車日與核定日人工查證，存 dbt seed（`rail_segments`、`rail_stations`）。來源盤點見 [context-sources](../research/context-sources.md)。
 - 2026-12-21：都市計畫分區圖暫不付費取得，先用成交自帶的分區（§7）。
+- 2026-12-21：新聞與政府公告 RSS 每小時收集到本機 `data/news/rss.sqlite`（`scripts.fetch_news_rss`），只收集，不接 app、LLM 或模型；臺北市公告欄只存不動產公告。Tier 2 且不在目前焦點，為使用者要求的例外。
 
 **服務與公開**
 - 2026-12-03：P0b 以 NLSC 村里界作第一個空間單位，村里年度中位數門檻 `n ≥ 5`；選里面板將在路名搜尋上線時換掉。

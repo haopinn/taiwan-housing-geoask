@@ -1,0 +1,10 @@
+[Unit]
+Description=Hourly house pricing news and notice RSS collection
+
+[Timer]
+# On weekday afternoons 20 CNA items cover only about 4 hours (2026-12-21): two runs in a row may fail without a gap
+OnCalendar=*-*-* *:17:00 Asia/Taipei
+Persistent=true
+
+[Install]
+WantedBy=timers.target
