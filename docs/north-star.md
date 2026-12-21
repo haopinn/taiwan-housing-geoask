@@ -99,8 +99,8 @@ flowchart TB
     direction LR
     A1["Intent + 澄清<br/>（歧義路名反問）"] --> A2["AnalysisPlan<br/>Pydantic contract"]
     A2 --> A3["Tool 執行<br/>（LLM 不產生數字）"]
-    A3 --> A4["Evidence validator<br/>數字比對 · n / CI · 拒答"]
-    A4 --> A5["敘述 + DashboardSpec"]
+    A3 --> A4["Evidence validator⬜<br/>數字比對 · n / CI · 拒答"]
+    A4 --> A5["敘述 + DashboardSpec⬜"]
   end
 
   subgraph UI["⑧ 前端"]
@@ -186,10 +186,10 @@ sequenceDiagram
 | 02 | **Interactive Housing Explorer**（P1、P4；H1） | 路名（路段字典）與座標（落釘）兩種入口；棟 → 路段 → 行政區各層統計附 `n` 並標示層級；時間篩選 UI；公開實例只顯示彙總；地圖、摘要與問答共用同一 build `revision` | 🟡 落釘入口、可比成交、趨勢附 `n` 已完成；路名搜尋、時間篩選、公開彙總化待做（P2b、P2c） |
 | 03 | **Spatial Data Science**（P2；H3） | 樹模型殘差的 Global／Local Moran（LISA）與權重矩陣敏感度；partial pooling 與逐層退回比較；寫成研究文件。SAR／SEM／MGWR 與 kriging 往前時間回測 ⏸（重開條件：殘差仍有顯著空間自相關） | 🟡 行政區尺度 kernel／kriging PoC（未採用）；逐點 regression kriging 內插 PoC 與 variogram 診斷（非 point-in-time，未取代 baseline） |
 | 04 | **AVM**（P1、P2；H3、MLE） | M0 可比中位數、M1 Ridge、M2 樹模型在時間、空間、時空留出下比較；主指標 MAPE（附 MAE），依稀疏度分組報告；MLflow 紀錄；95% 區間由 `publish` 閘門檢查涵蓋率 | 🟡 單一模型（成屋、預售、租金）已發布，2026-12-21 起納入樓層：MAPE 成屋 13.7%（n=44,756）、租金 13.8%、預售 12.6%，沒給樓層時 14.8%／14.1%／13.4%（2025-01 至 2026-12 四個測試期，見 [README](../README.md#估價誤差)）；待依稀疏度分組；擴充暫停至 P2c，下一項為捷運距離特徵 |
-| 05 | **Agentic Self-service Analytics**（P1–P4；H1） | Typed tools + AnalysisPlan + validator + DashboardSpec renderer；Agent Mode 可完成 §1 的範例 prompt | 🟡 落釘多輪問答、題庫與證據面板（見 [Phase Path](phase-path.md#p0b-落釘多輪問答)）；`create_chart` 出圖（折線、長條、直方、散點，圖表與回答共用 `revision`）；路名解析、區域篩選（P3）與完整 DashboardSpec 待做；擴充暫停至 P2c |
-| 06 | **Advanced Research & Agent Eval**（P4；H1、H3） | 前瞻展望：DiD 事件研究驗證「區域相對同縣市表現」，回測勝過 baseline 才上線；GNN／時空模型 ablation；約 100 題 spatial agent benchmark，比較不同 agent 設計 | 🟡 題庫 88 輪（Pydantic Evals、Qwen replay CI），已比較 Luna 與本機 Qwen；事件研究先導與 P2a 平行；GNN ⏸ |
+| 05 | **Agentic Self-service Analytics**（P1–P4；H1） | Typed tools + AnalysisPlan + validator + DashboardSpec renderer；Agent Mode 可完成 §1 的範例 prompt | 🟡 落釘多輪問答、題庫與證據面板（見 [Phase Path](phase-path.md#p0b-落釘多輪問答)）；`create_chart` 出圖（折線、長條、直方、散點，圖表與回答共用 `revision`）；白話解讀＋validator（P2d）、路名解析、區域篩選（P3）與完整 DashboardSpec 待做；擴充暫停至 P2c |
+| 06 | **Advanced Research & Agent Eval**（P4；H1、H3） | 前瞻展望：DiD 事件研究驗證「區域相對同縣市表現」，回測勝過 baseline 才上線；GNN／時空模型 ablation；約 100 題 spatial agent benchmark，比較不同 agent 設計 | 🟡 題庫 88 輪（Pydantic Evals、Qwen replay CI），已比較 Luna 與本機 Qwen；事件研究先導（P2-R）未開工，改與 P2b 平行；GNN ⏸ |
 
-**目前焦點：M01、M02 收尾。** P0a／P0b 已打通地圖 → 問答 → 圖表，但資料段繞過 dbt；接下來補上這段，再擴充入口。順序：P2a dbt Silver（∥ 事件研究先導）→ P2b 路段 → P2c 收尾（含公開實例彙總化）→ P3 區域篩選＋前瞻展望 → M04 捷運距離特徵。M04、M05 擴充暫停至 P2c（修 bug 除外）。實作順序與驗收見 [Phase Path](phase-path.md)。
+**目前焦點：M01、M02 收尾。** P0a／P0b 已打通地圖 → 問答 → 圖表，P2a 已把資料段接回 dbt；接下來擴充入口。順序：P2a dbt Silver ✅ → P2b 路段（∥ P2-R 事件研究先導）→ P2c 收尾（含公開實例彙總化）→ P2d 白話解讀＋validator → P3 區域篩選＋前瞻展望 → M04 捷運距離特徵。M04、M05 擴充暫停至 P2c（修 bug 除外）。實作順序與驗收見 [Phase Path](phase-path.md)。
 
 ## 5. 技術選型
 
@@ -240,6 +240,7 @@ Session 結束時：
 - 2026-11-29：地圖、圖表、Agent 共用查詢範圍與證據；以 [Phase Path](phase-path.md) 管理實作順序與驗收。
 - 2026-12-13：審閱加入長期投資者 P4。
 - 2026-12-16：雙終極目標與取捨規則（§1）；近 10 年定位；焦點改為 M01、M02 收尾，M04、M05 擴充暫停至 P2c；P0a 已移除。
+- 2026-12-21：P2-R 事件研究先導改與 P2b 平行（原訂與 P2a 平行，未開工）。
 
 **資料與定位**
 - 2026-12-03：M01 以門牌為主，地號中心點暫停（`house-pricing-moa-history` 於 2026-12-16 停用）；門牌失敗列延後 300 秒、同列 3 次後標 unknown。
@@ -285,11 +286,13 @@ Session 結束時：
 - 2026-12-15：模型呼叫經 pydantic-ai（本機 Qwen、Luna 經 `PiModel`），題庫由 Pydantic Evals 執行，CI 回放本機 Qwen 錄製回覆；私人實例預設 Luna。
 - 2026-12-16：原則 4 改寫（LLM 不產生、不計算數字）；核心指標 v1；前瞻只估區域相對表現，以事件研究驗證。
 - 2026-12-17：落釘問答每輪可 👍／👎，👎 可選 5 種原因（選填）與文字，存 `chat_traces.sqlite` 的 `feedback` 表，每輪一列（M05 暫停期間的例外）。
+- 2026-12-21：白話解讀＋validator 排為 P2d（P2c 之後、P3 之前）；模板答案保留，解讀沒通過 validator 就不顯示；`LLMJudge` 只用於離線評測。
+- 2026-12-21：白話解讀在公開與私人實例都用本機 Qwen，查詢結果不送雲端模型；私人實例的問題理解仍預設 Luna。
 
 **Backlog（已想到、但不在目前焦點）**
 - 資料：土地交易（298,373 列，22.7%）進地圖與估值、地號中心點恢復、建商資料源、議價空間（掛牌資料）、去化率（庫存資料）、房價負擔能力（利率與所得）、實價登錄補回 2012 年（M5 開工時）。
 - 空間與模型：SAR／SEM／MGWR 與 kriging 往前時間回測（重開條件見 M03）、M5 的 1–2 年行政區預測、GNN、Sentinel-2 綠覆率。
-- 產品：持有情境試算與 5–10 年歷史持有報酬分布、商圈情報（另一條產品線）、兩種 95% 區間的白話用詞（走勢為「平均單價的可能範圍」，估價為「同類房子多半成交在 L 到 U」）、LLM 白話敘述加 validator（`LLMJudge`）、👎 回饋轉題庫候選（目前人工查 `feedback` 表）。
+- 產品：持有情境試算與 5–10 年歷史持有報酬分布、商圈情報（另一條產品線）、兩種 95% 區間的白話用詞（走勢為「平均單價的可能範圍」，估價為「同類房子多半成交在 L 到 U」）、👎 回饋轉題庫候選（目前人工查 `feedback` 表）。
 - 前瞻：LLM 事件抽取規模化（先導用人工事件表）；捷運 event study 併入事件研究。
 - Serving：自架 PMTiles（以 GeoParquet 為中間產物）、Vega-Lite。
 
