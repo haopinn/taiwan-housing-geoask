@@ -73,3 +73,4 @@
 | 2026-12-21 | P2 lineage：dbt manifest 生成完整流程與詳細 DAG，CI 的 Test 檢查文件差異。使用者指定限定本 repo、Contents: read/write 的 fine-grained PAT 自動回寫 PR；fork PR 提供 artifact。 |
 | 2026-12-21 | CI 拆分 Lineage 與 Test jobs，Lineage 通過後才執行 pytest；兩者皆為 main 的 required checks。生成文件有差異時 Lineage 失敗並自動回寫同 repo PR，Test 跳過，待新 CI 通過再合併。 |
 | 2026-12-21 | 新聞 RSS 的央行新聞稿與新北市都更公告改為每天抓一次、逾時 120 秒，失敗時整次執行不算失敗；其餘 5 個來源維持每小時、失敗即以非零結束。理由：這兩個來源回溯一年以上，少抓幾天不會漏；央行 feed 約 3.2 MB，平常約 30 秒，當天曾 100 秒無回應，會讓排程常態失敗，蓋掉中央社這種真正會漏的失敗。取代同日「頻率每小時」對這兩個來源的部分。 |
+| 2026-12-21 | PR 沒動到資料流時，CI 的 Test 跳過五個會跑 dbt build 的測試檔；push 到 main 一律全跑。理由：每輪約 24 次合成資料的 dbt build 佔 62% 測試時間（613 項、本機一次量測），`Run tests` 由 P2a 前的 140 秒升到 295–472 秒（2026-12-21 的 12 次 CI），連只改文件的 PR 也全跑。範圍由 `tests/conftest.py` 依測試檔的 import 推導，不手寫路徑清單；`dbt/`、CI 設定、lockfile 與未知類型的檔案一律觸發，`app/` 有改就跑 `test_demo`。限制：推導看不到動態讀檔，漏跑要到合併後的 main 才會發現。`build_silver.build(docs=False)` 供測試省略 lineage 頁，每日 build 不變。 |

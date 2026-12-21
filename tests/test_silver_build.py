@@ -207,7 +207,7 @@ def silver_book(mains, archives, as_of, counties=None, rents=(), clean=True, *, 
                     checked_epoch REAL);""")
         built = build("app" if presales is not None else "training", as_of, root / "out", archives=archives,
                       sources={"sales": list(mains), "presale": list(presales or []), "rent": list(rents), "history": []},
-                      update_current=False, threads=1, state=state,
+                      update_current=False, threads=1, state=state, docs=False,
                       boundary=load_boundary(make_boundary(root / "boundary")))
         book = load_silver(built).book if clean else load_training(built)[1]
     if counties is not None:
@@ -349,7 +349,9 @@ def test_located_deals_equal_the_points_the_app_read_before(built):
 def test_two_builds_of_the_same_inputs_are_identical(built, tmp_path):
     sources, archives, app, _, state, boundary = built
     again = build("app", AS_OF, tmp_path / "again", sources=sources, archives=archives, update_current=False,
-                  threads=1, state=state, boundary=boundary)
+                  threads=1, state=state, boundary=boundary, docs=False)
+    assert json.loads((again / "manifest.json").read_text())["lineage_docs"] == "skipped"
+    assert not (again / "dbt-target" / "index.html").exists()
     for name in ("fct_deals", "fct_deal_members", "fct_deal_exclusions", "fct_located_deals"):
         assert mart(again, name).equals(mart(app, name)), name
 

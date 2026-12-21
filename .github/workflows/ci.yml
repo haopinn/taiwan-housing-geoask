@@ -93,6 +93,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           persist-credentials: false
+          fetch-depth: 2  # the pull request's merge commit and its base, for tests/conftest.py
 
       - name: Set up uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
@@ -100,4 +101,6 @@ jobs:
           enable-cache: true
 
       - name: Run tests
-        run: uv run --locked --all-extras --with pytest python -m pytest -q tests
+        env:
+          SKIP_UNAFFECTED_DBT_TESTS: ${{ github.event_name == 'pull_request' }}
+        run: uv run --locked --all-extras --with pytest python -m pytest -q -rs tests
