@@ -120,7 +120,7 @@ def test_the_floor_columns_come_after_the_twelve_served_ones():
 
 @pytest.fixture
 def small(monkeypatch):
-    monkeypatch.setattr(T, "TREES", 40)
+    monkeypatch.setattr(T, "ONLINE_TREES", 40)
     monkeypatch.setattr(study, "LARGER_TREES", 20)
     monkeypatch.setattr(study, "FOREST_TREES", 12)
     monkeypatch.setattr(study, "FOREST_BATCH", 6)
@@ -128,7 +128,7 @@ def small(monkeypatch):
 
 def test_the_configurations_are_the_approved_ones():
     assert study.CONFIGS == ("prod", "prod_floor", "extra_trees", "extra_trees_floor", "larger", "larger_floor")
-    assert (T.TREES, study.LARGER_TREES, study.LARGER_LEAVES, study.LARGER_MIN_LEAF) == (800, 400, 255, 20)
+    assert (T.ONLINE_TREES, study.LARGER_TREES, study.LARGER_LEAVES, study.LARGER_MIN_LEAF) == (800, 400, 255, 20)
     assert (study.FOREST_TREES, study.FOREST_MIN_LEAF) == (100, 3) and study.FOREST_TREES % study.FOREST_BATCH == 0
     assert study.TASKS == ("w0", "w1", "w2", "w3", *(f"spatial-{k}" for k in range(5)), *(f"spatiotemporal-{k}" for k in range(5)))
 
@@ -138,7 +138,7 @@ def test_the_prod_column_is_the_served_model(small):
     origin, end = T.WINDOWS[2]
     known, test = T.split(frame, origin, end)
     clean = T.fence(known, known)
-    model = T.fit(clean)
+    model = T.fit(clean, online=True)                # the model online when the backtest was run
     test = T._known(T.fence(test, clean), model)
     expected = dict(zip(test["deal_id"].to_list(), np.exp(T.predict_log(model, test)).tolist()))
     found = study.evaluate(frame, "w2", ("prod",))

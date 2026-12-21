@@ -9,12 +9,13 @@ import polars as pl
 import pytest
 from hypothesis import given, settings, strategies as st
 
-from scripts.tree_model import KINDS, TREES, evaluate_trees, export, fit, predict_log, train
+from scripts import tree_model
+from scripts.tree_model import KINDS, TREES, _matrix, evaluate_trees, export, fit, predict_log, train
 
 TYPES = ("highrise", "midrise", "apartment")
 SCHEMA = {"county": pl.String, "town": pl.String, "building_type": pl.String, "kind": pl.String, "trade_date": pl.Date,
           "area_ping": pl.Float64, "rooms": pl.Int64, "age_years": pl.Float64, "price_wan_ping": pl.Float64,
-          "x": pl.Float64, "y": pl.Float64}
+          "x": pl.Float64, "y": pl.Float64, "floor": pl.Int64, "total_floors": pl.Int64}
 
 
 def truth(kind, town, age, x):
@@ -25,25 +26,28 @@ def truth(kind, town, age, x):
     return {"resale": base - 0.01 * age, "presale": base + 0.3, "rent": -2.4 + 0.5 * (base - 4.15) - 0.003 * age}[kind]
 
 
-def homes(n=3000, seed=3, mix=("resale",)):
-    rng = np.random.default_rng(seed)
+def homes(n=3000, seed=3, mix=("resale",), per_floor=0.0):
+    rng, tall = np.random.default_rng(seed), np.random.default_rng(seed + 1000)
     rows = []
     for i in range(n):
         kind, town = mix[i % len(mix)], ("信義區", "內湖區")[(i // len(mix)) % 2]
         age = None if kind == "presale" or rng.random() < 0.1 else float(rng.uniform(0, 40))
         x = None if kind == "presale" or rng.random() < 1 / 3 else 300_000 + float(rng.uniform(0, 5000))
+        total = int(tall.integers(5, 21))
+        floor = int(tall.integers(1, total + 1))
         rows.append({"county": "臺北市", "town": town, "building_type": TYPES[int(rng.integers(3))], "kind": kind,
                      "trade_date": date(2023, 1, 1) + timedelta(days=int(rng.integers(0, 1000))),
                      "area_ping": float(rng.uniform(15, 60)), "rooms": int(rng.integers(1, 5)), "age_years": age,
-                     "price_wan_ping": math.exp(truth(kind, town, age, x) + float(rng.normal(0, 0.03))),
-                     "x": x, "y": None if x is None else 2_770_000.0})
+                     "price_wan_ping": math.exp(truth(kind, town, age, x) + per_floor * (floor - 7) + float(rng.normal(0, 0.03))),
+                     "x": x, "y": None if x is None else 2_770_000.0, "floor": floor, "total_floors": total})
     return pl.DataFrame(rows, schema=SCHEMA)
 
 
 def target(**changes):
     return pl.DataFrame([{"county": "臺北市", "town": "信義區", "building_type": "highrise", "kind": "resale",
                           "trade_date": date(2025, 6, 1), "area_ping": 30.0, "rooms": 3, "age_years": 10.0,
-                          "price_wan_ping": None, "x": 302_500.0, "y": 2_770_000.0, **changes}], schema=SCHEMA)
+                          "price_wan_ping": None, "x": 302_500.0, "y": 2_770_000.0, "floor": 7, "total_floors": 12,
+                          **changes}], schema=SCHEMA)
 
 
 def saved(value):
@@ -76,7 +80,7 @@ def test_a_split_on_missingness_alone_survives_json():
 
 
 def test_there_is_one_model_and_the_kind_is_a_parameter(mixed):
-    assert KINDS == ("resale", "presale", "rent") and TREES == 800
+    assert KINDS == ("resale", "presale", "rent") and TREES == 400
     assert len(mixed["trees"]) == TREES and len(fit(homes(500), trees=7)["trees"]) == 7
     for kind, age, x in (("resale", 10.0, 302_500.0), ("presale", None, None), ("rent", 10.0, 302_500.0)):
         for town in ("信義區", "內湖區"):
@@ -111,9 +115,50 @@ def test_the_model_round_trips_and_is_deterministic(mixed):
     assert predict_log(saved(mixed), target())[0] == predict_log(mixed, target())[0]
     frame = homes(600, mix=KINDS)
     assert fit(frame, trees=20) == fit(frame, trees=20)
-    for blank in ({"age_years": None}, {"x": None, "y": None}):
+    for blank in ({"age_years": None}, {"x": None, "y": None}, {"floor": None}, {"floor": None, "total_floors": None}):
         assert math.isfinite(predict_log(mixed, target(**blank))[0])
     assert len(predict_log(mixed, target().clear())) == 0
+
+
+def test_the_two_learners_are_the_approved_ones():
+    assert (tree_model.TREES, tree_model.LEAVES, tree_model.MIN_LEAF, tree_model.FLOOR_HIDDEN) == (400, 255, 20, 0.3)
+    assert (tree_model.ONLINE_TREES, tree_model.ONLINE_LEAVES, tree_model.ONLINE_MIN_LEAF) == (800, 31, 40)
+    frame = homes(9000)
+    leaves = lambda model: max(sum(f == -1 for f in tree["feature"]) for tree in model["trees"])
+    new, online = fit(frame, trees=5), fit(frame, trees=5, online=True)
+    assert 31 < leaves(new) <= 255 and leaves(online) <= 31
+    assert new["floors"] is True and "floors" not in online
+    assert len(fit(homes(300), online=True)["trees"]) == 800
+
+
+def test_a_model_published_before_floors_reads_no_floor():
+    """The champion before this change has twelve columns and no `floors` flag; it must price exactly as it did."""
+    frame = homes(4000, mix=KINDS, per_floor=0.02)
+    old, sample = saved(fit(frame, trees=40, online=True)), homes(300, seed=9, mix=KINDS)
+    expected = evaluate_trees(old, _matrix(sample, old["towns"], old["own"])) + [old["kinds"][k] for k in sample["kind"]]
+    assert _matrix(sample, old["towns"], old["own"]).shape == (300, 12)
+    assert (predict_log(old, sample) == expected).all()
+    assert (predict_log(old, sample.drop("floor", "total_floors")) == expected).all()
+    higher = sample.with_columns(floor=pl.lit(20, pl.Int64), total_floors=pl.lit(20, pl.Int64))
+    assert (predict_log(old, higher) == expected).all()
+
+
+def test_the_floor_moves_the_price_and_a_hidden_floor_costs_little(monkeypatch):
+    """A user may not name a floor, though nearly every training deal has one. Hiding some floors while learning is what
+    keeps that case as good as a model without floors; learning on full floors alone makes it much worse."""
+    frame, fresh = homes(9000, per_floor=0.03), homes(2000, seed=8, per_floor=0.03)
+    hidden = fresh.with_columns(floor=pl.lit(None, pl.Int64), total_floors=pl.lit(None, pl.Int64))
+
+    def error(model, rows):
+        return float(np.abs(predict_log(model, rows) - np.log(rows["price_wan_ping"].to_numpy())).mean())
+
+    model, online = fit(frame, trees=120), fit(frame, trees=240, online=True)
+    step = predict_log(model, target(floor=11))[0] - predict_log(model, target(floor=4))[0]
+    assert step == pytest.approx(0.21, abs=0.06)
+    assert error(model, fresh) < 0.6 * error(online, fresh)
+    assert error(model, hidden) < 1.1 * error(online, fresh)
+    monkeypatch.setattr(tree_model, "FLOOR_HIDDEN", 0.0)
+    assert error(fit(frame, trees=120), hidden) > 1.15 * error(online, fresh)
 
 
 def test_prediction_does_not_need_scikit_learn(monkeypatch, mixed):

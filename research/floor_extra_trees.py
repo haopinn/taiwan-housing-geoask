@@ -155,7 +155,7 @@ def learn(train: pl.DataFrame) -> tuple[dict, pl.DataFrame, np.ndarray]:
 def predict(config: str, X: np.ndarray, z: np.ndarray, Xt: np.ndarray) -> np.ndarray:
     """Centred log prices for Xt. The name picks the learner; the _floor suffix only changes the columns of X."""
     if config.startswith("prod"):
-        return np.asarray(T.train(X, z, T.TREES).predict(Xt), dtype=float)
+        return np.asarray(T.train(X, z, T.ONLINE_TREES, T.ONLINE_LEAVES, T.ONLINE_MIN_LEAF).predict(Xt), dtype=float)
     if config.startswith("larger"):
         from sklearn.ensemble import HistGradientBoostingRegressor
 
