@@ -13,7 +13,7 @@
   const ASK_SCOPE_COLOR = { nearby: '#1f5f9e', district: '#8b4326', presale: '#6a4c93' };
   const ASK_FIELD_NAMES = {
     analysis: '分析', kind: '類型', months: '期間', building_types: '屋型', radius_m: '半徑', budget_wan: '預算',
-    area_ping: '坪數', age_years: '屋齡', rooms: '房數', pin: '位置', chart: '圖表',
+    area_ping: '坪數', age_years: '屋齡', rooms: '房數', floor: '樓層', total_floors: '總樓層', pin: '位置', chart: '圖表',
   };
   const ASK_NO_RUN = '本輪沒有執行查詢';
 
