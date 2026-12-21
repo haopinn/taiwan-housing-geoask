@@ -326,12 +326,15 @@ def test_the_build_checks_the_floors(built):
 
 @pytest.mark.parametrize(("rows", "filled", "fails"), [(2000, 0.90, True), (2000, 0.97, False), (20, 0.0, False)])
 def test_the_filled_floor_check_fires_when_a_real_build_loses_the_column(rows, filled, fails):
-    """A renamed raw column would arrive as NULL; the check stops the build, and leaves the tiny fixture alone."""
+    """A raw column renamed in the newest release would arrive as NULL; the check stops the build even though the older
+    years are full, and leaves the tiny fixture alone."""
     path = Path(__file__).resolve().parents[1] / "dbt/tests/silver_floors_are_mostly_filled.sql"
     sql = path.read_text(encoding="utf-8").replace("{{ ref('fct_deals') }}", "deals")
-    deals = pl.DataFrame({"kind": ["resale"] * rows, "floor": [3 if i < rows * filled else None for i in range(rows)],
-                          "total_floors": [9 if i < rows * filled else None for i in range(rows)]},
-                         schema={"kind": pl.String, "floor": pl.Int64, "total_floors": pl.Int64})
+    full = 100_000
+    floors = [i < rows * filled for i in range(rows)] + [True] * full
+    deals = pl.DataFrame({"kind": ["resale"] * (rows + full), "trade_date": [date(2026, 3, 1)] * rows + [date(2024, 3, 1)] * full,
+                          "floor": [3 if has else None for has in floors], "total_floors": [9 if has else None for has in floors]},
+                         schema={"kind": pl.String, "trade_date": pl.Date, "floor": pl.Int64, "total_floors": pl.Int64})
     with closing(duckdb.connect()) as con:
         con.register("deals", deals)
         assert bool(con.execute(sql).fetchall()) is fails

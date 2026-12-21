@@ -53,18 +53,19 @@ FILTER_CUES = {
 ALL_TYPES = re.compile(r"(?:屋型|房型|建物類型)不限|不限(?:屋型|房型|建物類型)")  # the model may drop this reset
 CN_DIGITS = {"一": 1, "二": 2, "兩": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
 # The look-behind keeps a match from starting inside a longer number (地下十一樓 is not 一樓).
-FLOOR_NUMBER = r"(?<![\d一二三四五六七八九十百])(?:\d{1,3}|[一二三四五六七八九]?十[一二三四五六七八九]?|[一二三四五六七八九兩])"
-# Slash forms set the floor too: the number before the slash is the floor, the one after it the total.
+FLOOR_NUMBER = r"(?<![\d零〇一二三四五六七八九十百])(?:\d{1,3}|[一二三四五六七八九]?十[一二三四五六七八九]?|[一二三四五六七八九兩])"
+# Slash forms set the floor too: the number before the slash is the floor, the one after it the total. A total without
+# a unit must end the phrase, so 8樓/30坪 names no total.
 SLASH = re.compile(rf"(?P<floor>{FLOOR_NUMBER})(?P<fu>[樓層Ff])?[/／]"
-                   rf"(?:總共|共)?(?P<total>{FLOOR_NUMBER})(?P<tu>[樓層Ff])?")
+                   rf"(?:總共|共)?(?P<total>{FLOOR_NUMBER})(?P<tu>[樓層Ff]|(?=$|[，。、；！？,;!?)）]))")
 TOTAL_PATTERNS = (
-    re.compile(rf"總樓層(?:數|是|為|有|改成|改為|[:：])?(?P<n>{FLOOR_NUMBER})"),
-    re.compile(rf"(?:總共|共|樓高)(?P<n>{FLOOR_NUMBER})[樓層Ff]"),
+    re.compile(rf"總樓層(?:數|是|為|有|改成|改為|[:：])*(?P<n>{FLOOR_NUMBER})"),
+    re.compile(rf"(?:[總一]?共|樓高|地上)(?P<n>{FLOOR_NUMBER})[樓層Ff]"),
     re.compile(rf"(?P<n>{FLOOR_NUMBER})層樓"),
-    re.compile(rf"(?P<n>{FLOOR_NUMBER})層的?(?:大樓|華廈|公寓)"),
+    re.compile(rf"(?P<n>{FLOOR_NUMBER})層的?(?:住宅|電梯|社區)*(?:大樓|大廈|華廈|公寓)"),
 )
-# A 地下 or B before the number makes it a basement level, not a floor.
-FLOOR = re.compile(rf"(?<!地下)(?<![Bb])(?P<n>{FLOOR_NUMBER})[樓層Ff]")
+# A 地下 or B before the number makes it a basement level, and 一層兩戶 is a layout, not a floor.
+FLOOR = re.compile(rf"(?<!地下)(?<![Bb])(?P<n>{FLOOR_NUMBER})[樓層Ff](?!{FLOOR_NUMBER}戶)")
 ANALYSIS_CUE = re.compile(r"行情|概況|成交量|房價|價格|單價|價差|分布|分佈|趨勢|走勢|漲|比較|貴|便宜|預算|涵蓋|買得|佔|占|合理|估|多少錢|月租多少|關聯|關係")
 
 
@@ -108,7 +109,7 @@ def floors(text: str) -> tuple[int | None, int | None]:
         match = pattern.search(text)
         if match:
             total = _floor_number(match["n"])
-            text = text[:match.start()] + text[match.end():]
+            text = f"{text[:match.start()]}，{text[match.end():]}"  # keeps the numbers around it apart
             break
     match = FLOOR.search(text)
     return (_floor_number(match["n"]) if match else None), total
@@ -196,7 +197,8 @@ def chart_turn(text: str, current: dict):
 
 def interpret_local(question: str, query: dict | None) -> Patch:
     current = query or DEFAULT_QUERY
-    text = re.sub(r"\s+", "", question)
+    # 「屋齡 20 8樓」 are two numbers: keep them apart when the spaces go.
+    text = re.sub(r"\s+", "", re.sub(r"(?<=\d)\s+(?=\d{1,3}\s*[樓層Ff/／])", "，", question))
     charting = chart_turn(text, current)
     system, schema = (CHART_SYSTEM, ChartTurn) if charting else (QUERY_SYSTEM, QueryTurn)
     instruction = FOLLOW_UP if query else FIRST

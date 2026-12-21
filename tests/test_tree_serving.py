@@ -216,6 +216,14 @@ def test_a_floor_is_kept_for_the_next_question_and_can_be_changed():
     assert first["answer"] != second["answer"] and "3 樓/共 12 樓" in third["answer"]
 
 
+def test_a_new_floor_that_does_not_fit_the_saved_building_starts_a_new_building():
+    """Only two numbers given together can contradict each other; a saved one belongs to the previous home."""
+    _, higher, lower = chat(FLOORED, {**WANTED, **AT_8}, {"floor": 20}, {"total_floors": 5})
+    assert higher["status"] == "answered" and (higher["query"]["floor"], higher["query"]["total_floors"]) == (20, None)
+    assert set(higher["changed"]) == {"floor", "total_floors"} and "補上總樓層會更準。" in higher["answer"]
+    assert lower["status"] == "answered" and (lower["query"]["floor"], lower["query"]["total_floors"]) == (None, 5)
+
+
 def test_a_floor_above_the_roof_is_asked_about():
     reply, = chat(FLOORED, {**WANTED, "floor": 13, "total_floors": 12})
     assert reply["status"] == "clarify" and reply["answer"] == "樓層不能高於總樓層，請再確認。"

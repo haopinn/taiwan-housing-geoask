@@ -46,6 +46,9 @@ def test_period_is_independent_of_age_and_chart_grain(monkeypatch):
     ("12樓之3", (12, None)), ("公寓五樓", (5, None)), ("五層公寓", (None, 5)), ("樓高二十一層", (None, 21)), ("15層樓", (None, 15)),
     ("共15樓", (None, 15)), ("總樓層改成20", (None, 20)), ("改成十二樓", (12, None)), ("3房2廳30坪屋齡10年8樓", (8, None)),
     ("住宅大樓", (None, None)), ("這棟大樓30坪", (None, None)), ("總共30坪3房", (None, None)), ("地下一樓", (None, None)), ("B1樓", (None, None)),
+    ("8樓/3房/30坪", (8, None)), ("8樓/30坪/3房", (8, None)), ("30坪/8樓/15樓", (8, 15)), ("8樓/15，30坪", (8, 15)), ("8樓/15", (8, 15)),
+    ("15層住宅大樓的8樓", (8, 15)), ("12層電梯大樓3樓", (3, 12)), ("地上15層地下3層的8樓", (8, 15)), ("一共15層8樓", (8, 15)),
+    ("一共十五層八樓", (8, 15)), ("一層兩戶的華廈", (None, None)), ("一層4戶，8樓", (8, None)), ("一百零一樓", (None, None)),
     ("地下十一樓", (None, None)), ("B12樓", (None, None)), ("一百二十樓", (None, None)),
     ("樓層高一點比較貴嗎", (None, None)), ("近5年的房價", (None, None)), ("2/3的人", (None, None))])
 def test_floors_are_read_from_the_question(text, expected):
@@ -61,11 +64,19 @@ def spelled(number):
 
 @settings(max_examples=300, deadline=None)
 @given(floor=st.integers(1, 99), total=st.integers(1, 99), chinese=st.booleans(),
-       phrase=st.sampled_from(["{f}樓共{t}樓", "{f}樓/{t}樓", "{f}F/{t}F", "{f}/{t}樓", "{f}樓，總樓層{t}", "總共{t}層的{f}樓", "{t}層大樓的{f}樓"]),
-       sentence=st.sampled_from(["{}", "這間30坪、屋齡10年、3房的華廈，{}，合理價多少？", "那{}呢", "二十坪兩房屋齡五年{}月租多少"]))
+       phrase=st.sampled_from(["{f}樓共{t}樓", "{f}樓/{t}樓", "{f}F/{t}F", "{f}/{t}樓", "{f}樓，總樓層{t}", "總共{t}層的{f}樓", "{t}層大樓的{f}樓",
+                              "一共{t}層{f}樓", "{t}層住宅大樓的{f}樓", "地上{t}層地下3層，{f}樓"]),
+       sentence=st.sampled_from(["{}", "華廈/{}/30坪/3房/屋齡10年", "一層兩戶的大樓，{}，30坪", "這間30坪、屋齡10年、3房的華廈，{}，合理價多少？", "那{}呢", "二十坪兩房屋齡五年{}月租多少"]))
 def test_any_floor_and_total_are_read_in_any_usual_wording(floor, total, chinese, phrase, sentence):
     say = spelled if chinese else str
     assert qwen.floors(sentence.format(phrase.format(f=say(floor), t=say(total)))) == (floor, total)
+
+
+def test_a_space_keeps_two_numbers_apart(monkeypatch):
+    scripted(monkeypatch, analysis="estimate", area_ping=30, rooms=3, age_years=20)
+    for text, expected in (("30坪 3房 屋齡 20 8樓", (8, None)), ("屋齡 5 8 樓 / 15 樓", (8, 15)), ("屋齡 5 12/25樓", (12, 25))):
+        read = qwen.interpret_local(text, None)
+        assert (read.floor, read.total_floors) == expected, text
 
 
 def test_the_question_decides_the_floor_not_the_model(monkeypatch):

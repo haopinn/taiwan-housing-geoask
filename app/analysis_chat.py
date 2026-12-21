@@ -36,7 +36,8 @@ months：期間換算成月數，1 到 60。指定從 2017 年起或看全部歷
 building_types：apartment＝公寓，midrise＝華廈，highrise＝住宅大樓或大樓。屋型不限時回傳全部三種。
 radius_m：500 或 1000。
 budget_wan：預算，單位萬元。
-area_ping、age_years、rooms：要估價的物件的坪數、屋齡、房數。floor 是物件所在樓層，total_floors 是建物總樓層，例如「8樓/共15樓」→ floor=8、total_floors=15；「大樓」是屋型，不是樓層。
+area_ping、age_years、rooms：要估價的物件的坪數、屋齡、房數。
+floor、total_floors：物件所在樓層、整棟總樓層，例如「8樓/共15樓」→ 8、15。
 """
 CHART_INSTRUCTIONS = """chart：使用者要畫圖、指定圖表類型或欄位，或問多年度走勢時，analysis 填 chart，並在 chart 填要改的欄位，沒提到的填 null。只調整圖表時，analysis 也填 chart，其餘欄位填 null。預測未來價格填 unsupported，reason 為 forecast。
 chart 欄位：
@@ -184,6 +185,9 @@ def merge(query: dict, patch: Patch) -> tuple[dict, list[str]]:
         if field == "chart":  # a follow-up changes only the fields it names
             value = merge_chart(current["chart"], value)
         current[field] = value
+    if (values["floor"] is None) != (values["total_floors"] is None) and None not in (current["floor"], current["total_floors"]) \
+            and current["floor"] > current["total_floors"]:  # the saved half belongs to another building
+        current["total_floors" if values["total_floors"] is None else "floor"] = None
     if current["analysis"] != "chart":  # a saved chart is cleared when the question moves to another analysis
         current["chart"] = None
     return current, [field for field in DEFAULT_QUERY if current[field] != query[field]]
