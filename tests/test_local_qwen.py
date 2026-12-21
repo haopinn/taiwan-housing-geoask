@@ -3,6 +3,7 @@ import json
 from unittest.mock import Mock
 
 import pytest
+from hypothesis import given, settings, strategies as st
 from pydantic_ai.messages import ModelResponse, TextPart, UserPromptPart
 from pydantic_ai.models.function import FunctionModel
 
@@ -21,7 +22,7 @@ def scripted(monkeypatch, **fields):
 def test_move_pin_cannot_change_conditions(monkeypatch):
     query = {**DEFAULT_QUERY, "analysis": "summary", "months": 12, "building_types": ["highrise"]}
     scripted(monkeypatch, analysis="trend", months=60, kind="rent", radius_m=500, building_types=["apartment"],
-             area_ping=20, age_years=10, rooms=2, budget_wan=900)
+             area_ping=20, age_years=10, rooms=2, budget_wan=900, floor=8, total_floors=15)
     proposed = qwen.interpret_local("那這裡呢？", query)
     assert merge(query, proposed) == (query, [])
 
@@ -37,6 +38,46 @@ def test_period_is_independent_of_age_and_chart_grain(monkeypatch):
     assert qwen.period("改成 2017 萬", 60) is None
     with pytest.raises(ChatFailure):
         qwen.period("近100個月", 60)
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ("8樓", (8, None)), ("8樓/15樓", (8, 15)), ("8F/15F", (8, 15)), ("8f/15f", (8, 15)), ("8/15樓", (8, 15)), ("8樓／共15樓", (8, 15)),
+    ("8樓，共15層", (8, 15)), ("八樓總樓層十五", (8, 15)), ("總共15層的8樓", (8, 15)), ("15層大樓的8樓", (8, 15)), ("第8層", (8, None)),
+    ("12樓之3", (12, None)), ("公寓五樓", (5, None)), ("五層公寓", (None, 5)), ("樓高二十一層", (None, 21)), ("15層樓", (None, 15)),
+    ("共15樓", (None, 15)), ("總樓層改成20", (None, 20)), ("改成十二樓", (12, None)), ("3房2廳30坪屋齡10年8樓", (8, None)),
+    ("住宅大樓", (None, None)), ("這棟大樓30坪", (None, None)), ("總共30坪3房", (None, None)), ("地下一樓", (None, None)), ("B1樓", (None, None)),
+    ("樓層高一點比較貴嗎", (None, None)), ("近5年的房價", (None, None)), ("2/3的人", (None, None))])
+def test_floors_are_read_from_the_question(text, expected):
+    assert qwen.floors(text) == expected
+
+
+def spelled(number):
+    ones = "零一二三四五六七八九"
+    if number < 10:
+        return ones[number]
+    return ("" if number < 20 else ones[number // 10]) + "十" + (ones[number % 10] if number % 10 else "")
+
+
+@settings(max_examples=300, deadline=None)
+@given(floor=st.integers(1, 99), total=st.integers(1, 99), chinese=st.booleans(),
+       phrase=st.sampled_from(["{f}樓共{t}樓", "{f}樓/{t}樓", "{f}F/{t}F", "{f}/{t}樓", "{f}樓，總樓層{t}", "總共{t}層的{f}樓", "{t}層大樓的{f}樓"]),
+       sentence=st.sampled_from(["{}", "這間30坪、屋齡10年、3房的華廈，{}，合理價多少？", "那{}呢", "二十坪兩房屋齡五年{}月租多少"]))
+def test_any_floor_and_total_are_read_in_any_usual_wording(floor, total, chinese, phrase, sentence):
+    say = spelled if chinese else str
+    assert qwen.floors(sentence.format(phrase.format(f=say(floor), t=say(total)))) == (floor, total)
+
+
+def test_the_question_decides_the_floor_not_the_model(monkeypatch):
+    query = {**DEFAULT_QUERY, "analysis": "estimate", "floor": 8, "total_floors": 15}
+    scripted(monkeypatch, floor=15, total_floors=8)                    # the model swapped them
+    assert merge(query, qwen.interpret_local("8F/15F", None))[0]["floor"] == 8
+    updated, changed = merge(query, qwen.interpret_local("換三房", query))
+    assert (updated["floor"], updated["total_floors"]) == (8, 15) and "floor" not in changed
+    scripted(monkeypatch, analysis="chart", floor=8, chart={"kind": "hist", "x": "total_wan"})
+    assert qwen.interpret_local("畫8樓的總價直方圖", None).floor is None      # charts have no floor filter
+    with pytest.raises(ChatFailure) as error:
+        qwen.interpret_local("改成200樓", query)
+    assert error.value.status == 422
 
 
 def test_radius_must_match_explicit_distance(monkeypatch):
