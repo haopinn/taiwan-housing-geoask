@@ -1,0 +1,11 @@
+[Unit]
+Description=House pricing news and notice RSS collector: one pass over every feed, fails if any feed failed or shows a gap
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/haopinnn/house_pricing
+Environment=PYTHONUNBUFFERED=1
+UMask=0077
+Nice=10
+TimeoutStartSec=600
+ExecStart=/home/haopinnn/house_pricing/.venv/bin/python -m scripts.fetch_news_rss
