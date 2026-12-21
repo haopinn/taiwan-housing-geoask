@@ -34,7 +34,7 @@ M04、M05 擴充暫停至 P2c 完成（修 bug 除外）。
 
 使用 `--extra mlflow`。追蹤與登錄存於 `data/mlflow/mlflow.db`，成品存於 `data/mlflow/artifacts`，與 MOA SQLite 分開。單一模型登錄為 `valuation-single`；version 1 是 `single-2026-12-14.json`（沒有樓層），version 2 起有樓層（成品 schema 3）。目前的 champion 以 `pin_mlflow status` 為準。
 
-公開站（:8000）自 2026-12-21 起以 `--hedonic-registry` 讀 champion，只在啟動時讀一次，所以 `promote` 或 `rollback` 後要重啟才生效。它的沙箱把 `data/mlflow` 掛成唯讀，服務被入侵時也改不了 champion；`promote` 只能在沙箱外執行。champion 讀取失敗時服務照常啟動，但關閉估價，重啟後要實際問一次估價確認。MLflow 遙測已關閉（`MLFLOW_DISABLE_TELEMETRY`）。
+公開站（:8000）自 2026-12-22 起以 `--hedonic-registry` 讀 champion，只在啟動時讀一次，所以 `promote` 或 `rollback` 後要重啟才生效。它的沙箱把 `data/mlflow` 掛成唯讀，服務被入侵時也改不了 champion；`promote` 只能在沙箱外執行。champion 讀取失敗時服務照常啟動，但關閉估價，重啟後要實際問一次估價確認。MLflow 遙測已關閉（`MLFLOW_DISABLE_TELEMETRY`）。
 
 ```sh
 # register a single-model JSON (PATH) as a new version
@@ -52,7 +52,7 @@ uv run --locked --extra p0b --extra mlflow python -m app.p0b --hedonic-registry
 uv run --locked --extra mlflow mlflow ui --backend-store-uri sqlite:///$PWD/data/mlflow/mlflow.db --host 127.0.0.1 --port 5000
 ```
 
-`/api/ask` 每次估價寫入 `data/p0b/valuation_monitor.db` 一筆彙總（2026-12-21 前在 `data/mlflow/monitor.db`）：市場 `ask-<kind>`、模型版本、狀態、區間寬度與時間，不含座標。`/api/pin-overview` 不監測。這是 M04 擴充暫停期間的例外，2026-12-18 由使用者決定。這些數字只描述服務流量，不是實際準確度。
+`/api/ask` 每次估價寫入 `data/p0b/valuation_monitor.db` 一筆彙總（2026-12-22 前在 `data/mlflow/monitor.db`）：市場 `ask-<kind>`、模型版本、狀態、區間寬度與時間，不含座標。`/api/pin-overview` 不監測。這是 M04 擴充暫停期間的例外，2026-12-18 由使用者決定。這些數字只描述服務流量，不是實際準確度。
 
 ### P0b 落釘多輪問答
 
@@ -73,7 +73,7 @@ uv run --locked --extra p0b --extra mlflow python -m scripts.hedonic_model --out
 uv run --locked --extra p0b --extra mlflow python -m scripts.tree_model verify --output data/hedonic/VERIFICATION.json
 uv run --locked --extra p0b --extra mlflow python -m scripts.tree_model publish --verification data/hedonic/VERIFICATION.json --output data/hedonic/SINGLE.json
 # 啟動；不給 --hedonic 時，估價只列相似成交。回歸與樹模型的 JSON 都可以
-uv run --locked --extra p0b --extra mlflow python -m app.p0b --hedonic data/hedonic/single-2026-12-21.json
+uv run --locked --extra p0b --extra mlflow python -m app.p0b --hedonic data/hedonic/single-2026-12-22.json
 # 用真實模型評測題庫（問題會送到 OpenAI）
 uv run --locked --extra p0b python -m evals.text_to_sql.run_eval --output NEW.json
 ```
