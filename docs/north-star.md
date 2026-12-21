@@ -255,7 +255,7 @@ Session 結束時：
 - 2026-12-21：`fct_deals` 帶出實價登錄的分區原文與粗分類 `zone_group`；成屋、預售約 99% 有值，租賃不足，不做分區統計。
 - 2026-12-21：捷運、輕軌、臺鐵、高鐵車站位置採 NLSC 開放資料，不用 TDX；通車日與核定日人工查證，存 dbt seed（`rail_segments`、`rail_stations`）。來源盤點見 [context-sources](../research/context-sources.md)。
 - 2026-12-21：都市計畫分區圖暫不付費取得，先用成交自帶的分區（§7）。
-- 2026-12-21：新聞與政府公告 RSS 每小時收集到本機 `data/news/rss.sqlite`（`scripts.fetch_news_rss`），只收集，不接 app、LLM 或模型；臺北市公告欄只存不動產公告。Tier 2 且不在目前焦點，為使用者要求的例外。
+- 2026-12-21：新聞與政府公告 RSS 每小時（央行與新北市都更每天一次）收集到本機 `data/news/rss.sqlite`（`scripts.fetch_news_rss`），只收集，不接 app、LLM 或模型；臺北市公告欄只存不動產公告。Tier 2 且不在目前焦點，為使用者要求的例外。
 - 2026-12-21：以 dbt manifest 與 Python 依賴宣告生成 [完整流程](data-flow.md)、[dbt DAG](dbt-lineage.md)；CI Lineage 檢查差異，通過後才執行 Test（pytest），兩者皆為 main 的 required checks；使用限定本 repo 的 fine-grained PAT 回寫同 repo PR，fork PR 提供 artifact。
 
 **服務與公開**

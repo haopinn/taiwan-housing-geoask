@@ -1,5 +1,5 @@
 [Unit]
-Description=House pricing news and notice RSS collector: one pass over every feed, fails if any feed failed or shows a gap
+Description=House pricing news and notice RSS collector: fails if an hourly feed failed or shows a gap
 
 [Service]
 Type=oneshot

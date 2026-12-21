@@ -1,7 +1,7 @@
 """Collect news and notice RSS/CSV feeds into a private SQLite store (data/news/rss.sqlite, mode 0600).
 
 Each run fetches every feed once, keeps the first version of each item it sees, and records one fetches row per feed.
-Run every hour by systemd (house-pricing-news-rss.timer). The command prints counts only, never titles or links.
+Run every hour by systemd (house-pricing-news-rss.timer); the DAILY feeds are asked once a day. The command prints counts only, never titles or links.
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
@@ -31,6 +31,9 @@ FEEDS: dict[str, str] = {
 }
 # The other notices on this board name private people (court, debt, death), so they are counted and never written.
 KEEP: dict[str, re.Pattern[str]] = {"taipei_bulletin": re.compile("都市更新|都更|都市計畫|都市設計|徵收|重劃|地上權|容積|危老")}
+# These reach back over a year, so a missed day loses nothing: ask once a day, and a failure does not fail the run. The
+# central bank's 3 MB feed takes about 30 s and sometimes never answers.
+DAILY = {"cbc_press", "ntpc_renewal"}
 MAX_BYTES = 16 * 1024 * 1024
 MISSING_COLUMNS = "missing columns"
 CSV_COLUMNS = {"title", "pubDate", "description", "link"}
@@ -47,9 +50,9 @@ INSERT_ITEM = ("INSERT INTO items (feed, key, title, summary, link, published_at
                "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (feed, key) DO NOTHING")
 
 
-def fetch(url: str) -> bytes:
+def fetch(url: str, timeout: int = 30) -> bytes:
     request = urllib.request.Request(url, headers={"User-Agent": "rss-fetch/1.0"})
-    with urllib.request.urlopen(request, timeout=30) as response:
+    with urllib.request.urlopen(request, timeout=timeout) as response:
         if response.status != 200:
             raise ValueError("unexpected status")
         body = response.read(MAX_BYTES + 1)
@@ -83,8 +86,10 @@ def collect(db_path: Path, get=fetch, now: datetime | None = None) -> list[dict]
         db.execute(ITEMS_SCHEMA)
         db.execute(FETCHES_SCHEMA)
         for feed, url in FEEDS.items():
+            if feed in DAILY and _asked_today(db, feed, now):
+                continue
             try:
-                parsed, failure = parse(feed, get(url)), None
+                parsed, failure = parse(feed, get(url, 120 if feed in DAILY else 30)), None
             except Exception as error:
                 parsed, failure = [], _label(error)
             with db:  # one transaction per feed: its items and its fetches row
@@ -101,8 +106,14 @@ def main(argv: list[str] | None = None) -> int:
         print(_line(row))
     # One line for the host's crawler monitor, which reads it from journald. Counts and error types only.
     print(json.dumps({"event": "crawler_run", "new": sum(row["new"] for row in rows),
-                      "feeds": {row["feed"]: {"new": row["new"], "error": row["error"]} for row in rows}}))
-    return 1 if any(row["error"] for row in rows) else 0
+                      "feeds": {row["feed"]: {"new": row["new"], "error": row["error"], "daily": row["feed"] in DAILY}
+                                for row in rows}}))
+    return 1 if any(row["error"] and row["feed"] not in DAILY for row in rows) else 0
+
+
+def _asked_today(db: sqlite3.Connection, feed: str, now: datetime) -> bool:
+    last = db.execute("SELECT max(fetched_at) FROM fetches WHERE feed = ?", (feed,)).fetchone()[0]
+    return last is not None and now - datetime.fromisoformat(last) < timedelta(hours=23)
 
 
 def _open(db_path: Path) -> None:

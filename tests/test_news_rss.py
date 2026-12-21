@@ -42,7 +42,7 @@ NTPC_ROW = '"公告,含逗號","12/17/2026 00:00:00 GMT","來源","第一行\n�
 
 def source(**overrides):
     """A fake fetch: every feed returns one good item unless overridden with a body or an exception."""
-    def get(url):
+    def get(url, timeout=None):
         feed = next(name for name, value in news.FEEDS.items() if value == url)
         default = ntpc(NTPC_ROW) if feed == "ntpc_renewal" else rss(item(title="都市更新公告"))
         body = overrides.get(feed, default)
@@ -118,11 +118,26 @@ class CollectTests(Base):
         first = rss(item("原標題", guid="A/1", summary="原摘要"))
         self.collect(cna_local=first)
         before = self.rows("SELECT * FROM items ORDER BY feed, key")
-        again = self.collect(NOW + timedelta(hours=3), cna_local=first)
+        again = self.collect(NOW + timedelta(hours=24), cna_local=first)
+        self.assertEqual(set(again), FEEDS)
         self.assertEqual({(row["new"], row["known"]) for row in again.values()}, {(0, 1)})
-        self.collect(NOW + timedelta(hours=6), cna_local=rss(item("改過的標題", guid="A/1", summary="改過")))
+        self.collect(NOW + timedelta(hours=48), cna_local=rss(item("改過的標題", guid="A/1", summary="改過")))
         self.assertEqual(self.rows("SELECT * FROM items ORDER BY feed, key"), before)
         self.assertEqual(self.rows("SELECT count(*) FROM fetches"), [(3 * len(FEEDS),)])
+
+    def test_feeds_with_months_of_history_are_asked_once_a_day_even_after_a_failure(self):
+        asked = []
+
+        def get(url, timeout):
+            feed = next(name for name, value in news.FEEDS.items() if value == url)
+            asked.append((feed, timeout))
+            return source(cbc_press=TimeoutError())(url)
+        for hours in (0, 1, 22, 23, 24):
+            news.collect(self.db, get, NOW + timedelta(hours=hours))
+        daily = {"cbc_press", "ntpc_renewal"}
+        self.assertEqual({feed: sum(name == feed for name, _ in asked) for feed in FEEDS},
+                         {feed: 2 if feed in daily else 5 for feed in FEEDS})
+        self.assertEqual({(feed, timeout) for feed, timeout in asked}, {(feed, 120 if feed in daily else 30) for feed in FEEDS})
 
     def test_store_is_private(self):
         self.collect()
@@ -224,9 +239,16 @@ class CommandTests(Base):
         self.assertEqual({line.split()[0]: line.split()[1:] for line in lines},
                          {feed: ["total=1", "new=1", "known=0", "skipped=0", "invalid=0"] for feed in FEEDS})
         self.assertEqual(summary, {"event": "crawler_run", "new": len(FEEDS),
-                                   "feeds": {feed: {"new": 1, "error": None} for feed in FEEDS}})
-        self.assertEqual({timeout for _, timeout in requests}, {30})
+                                   "feeds": {feed: {"new": 1, "error": None, "daily": feed in {"cbc_press", "ntpc_renewal"}}
+                                             for feed in FEEDS}})
+        self.assertEqual({timeout for _, timeout in requests}, {30, 120})
         self.assertEqual({request.get_header("User-agent") for request, _ in requests}, {"rss-fetch/1.0"})
+
+    def test_a_daily_feed_reports_its_failure_without_failing_the_run(self):
+        code, lines, summary, _ = self.run_main(cbc_press=TimeoutError())
+        self.assertEqual(code, 0)
+        self.assertIn("cbc_press        FAILED TimeoutError", lines)
+        self.assertEqual(summary["feeds"]["cbc_press"], {"new": 0, "error": "TimeoutError", "daily": True})
 
     def test_failure_exits_nonzero_without_leaking_content(self):
         code, printed, summary, _ = self.run_main(cna_local=TimeoutError("https://example.invalid/t"),
@@ -277,7 +299,7 @@ class StoreProperties(unittest.TestCase):
                 for guid, link, title in snapshot:
                     identity = ("link", link, title) if guid is None else ("guid", guid)
                     expected.setdefault(identity, (title, f"https://example.invalid/{link}", now.isoformat()))
-                [row] = news.collect(db_path, lambda url: body, now)
+                [row] = news.collect(db_path, lambda url, timeout: body, now)
                 self.assertEqual(row["new"], len(expected) - known_before)
                 self.assertEqual(row["new"] + row["known"] + row["skipped"] + row["invalid"], len(snapshot))
             with contextlib.closing(sqlite3.connect(db_path)) as db:
