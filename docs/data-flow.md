@@ -29,6 +29,7 @@ flowchart LR
     n18["build_silver：MOA 與歷史定位快照 Parquet"]
     n19["tree_model：訓練與評估（training build）"]
     n20["互動地圖與 Agent"]
+    n0 --> n20
     n1 --> n0
     n1 --> n5
     n1 --> n18
