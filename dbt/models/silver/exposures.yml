@@ -1,0 +1,30 @@
+version: 2
+
+exposures:
+  - name: valuation_training
+    type: ml
+    description: Silver training build read by scripts/tree_model.py and scripts/hedonic_model.py.
+    owner:
+      name: haopinn
+    depends_on:
+      - ref('fct_deals')
+      - ref('fct_deal_members')
+      - ref('fct_deal_exclusions')
+      - ref('fct_located_deals')
+      - ref('fct_deals_uncleaned')
+      - ref('fct_deal_members_uncleaned')
+      - ref('fct_points')
+      - source('silver_raw', 'inputs')
+
+  - name: p0b_application
+    type: application
+    description: Silver CURRENT build and raw transaction inputs read by the FastAPI map and analysis service.
+    owner:
+      name: haopinn
+    depends_on:
+      - ref('fct_deals')
+      - ref('fct_deal_exclusions')
+      - ref('fct_located_deals')
+      - source('silver_raw', 'inputs')
+      - source('silver_raw', 'sales')
+      - source('silver_raw', 'rent')

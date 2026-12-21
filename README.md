@@ -69,7 +69,9 @@ dbt 核對來源與暫存表的筆數，地圖和問答服務直接讀取 Parque
 
 [<img src="docs/architecture.png" width="592" alt="實價登錄轉為 Parquet，經門牌定位後供離線訓練與地圖查詢使用。問答流程依條件決定查詢、補問或拒答。">](docs/architecture.png)
 
-[架構圖原始碼](docs/architecture.mmd) · [專案里程碑](docs/north-star.md) · [驗收紀錄](docs/phase-path.md)
+[架構圖原始碼](docs/architecture.mmd) · [完整資料流程](docs/data-flow.md) · [dbt Lineage](docs/dbt-lineage.md) · [專案里程碑](docs/north-star.md) · [驗收紀錄](docs/phase-path.md)
+
+更新資料依賴後，安裝 [dlin v0.4.0](https://github.com/eitsupi/dlin/releases/tag/v0.4.0)，執行 `uv run --locked python -m scripts.generate_lineage` 同步兩張流程圖。CI 的 `Test` job 會檢查生成結果，圖表有差異時阻擋合併。同 repo 的 PR 會由自動維護流程更新兩張圖並觸發 CI；fork PR 請下載 `lineage-docs` artifact 更新圖表。GitHub Actions 使用 `LINEAGE_BOT_TOKEN` secret（限定此 repo 的 fine-grained PAT，Contents: read/write），到期前需更新 token。
 
 ## 評估結果
 
