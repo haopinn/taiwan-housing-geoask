@@ -56,6 +56,7 @@ flowchart LR
     source_house_pricing_silver_raw_rent(["silver_raw.rent"])
     source_house_pricing_silver_raw_sales(["silver_raw.sales"])
 
+    model_house_pricing_fct_deal_exclusions ==>|exposure| exposure_house_pricing_p0b_application
     model_house_pricing_fct_deal_exclusions ==>|exposure| exposure_house_pricing_valuation_training
     model_house_pricing_fct_deal_members ==>|exposure| exposure_house_pricing_valuation_training
     model_house_pricing_fct_deal_members -->|ref| model_house_pricing_fct_located_deals
