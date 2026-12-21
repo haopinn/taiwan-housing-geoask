@@ -144,10 +144,13 @@ def test_a_model_published_before_floors_reads_no_floor():
 
 
 def test_the_floor_moves_the_price_and_a_hidden_floor_costs_little(monkeypatch):
-    """A user may not name a floor, though nearly every training deal has one. Hiding some floors while learning is what
-    keeps that case as good as a model without floors; learning on full floors alone makes it much worse."""
-    frame, fresh = homes(9000, per_floor=0.03), homes(2000, seed=8, per_floor=0.03)
-    hidden = fresh.with_columns(floor=pl.lit(None, pl.Int64), total_floors=pl.lit(None, pl.Int64))
+    """A user may not name a floor, though nearly every training deal has one, and the few without one are odd deals.
+    Hiding some floors while learning keeps an unnamed floor nearly as good as a model without floors; learning on full
+    floors alone would price every such home like the odd deals."""
+    nameless = {"floor": pl.lit(None, pl.Int64), "total_floors": pl.lit(None, pl.Int64)}
+    odd = homes(90, seed=5).with_columns(price_wan_ping=pl.col("price_wan_ping") * 0.6, **nameless)
+    frame, fresh = pl.concat([homes(9000, per_floor=0.03), odd]), homes(2000, seed=8, per_floor=0.03)
+    hidden = fresh.with_columns(**nameless)
 
     def error(model, rows):
         return float(np.abs(predict_log(model, rows) - np.log(rows["price_wan_ping"].to_numpy())).mean())
@@ -156,9 +159,9 @@ def test_the_floor_moves_the_price_and_a_hidden_floor_costs_little(monkeypatch):
     step = predict_log(model, target(floor=11))[0] - predict_log(model, target(floor=4))[0]
     assert step == pytest.approx(0.21, abs=0.06)
     assert error(model, fresh) < 0.6 * error(online, fresh)
-    assert error(model, hidden) < 1.1 * error(online, fresh)
+    assert error(model, hidden) < 1.15 * error(online, fresh)
     monkeypatch.setattr(tree_model, "FLOOR_HIDDEN", 0.0)
-    assert error(fit(frame, trees=120), hidden) > 1.15 * error(online, fresh)
+    assert error(fit(frame, trees=120), hidden) > 1.5 * error(online, fresh)
 
 
 def test_prediction_does_not_need_scikit_learn(monkeypatch, mixed):

@@ -59,7 +59,7 @@ def test_several_floors_give_the_lowest(floors, mark):
 # ---- joining them to the deals ----
 
 def test_floors_join_without_changing_a_deal():
-    frame = synthetic(200).sample(fraction=1.0, shuffle=True, seed=4)
+    frame = synthetic(200).drop("floor", "total_floors").sample(fraction=1.0, shuffle=True, seed=4)
     ids = frame["deal_id"].to_list()
     kinds = dict(frame.select("deal_id", "kind").iter_rows())
     # Every deal is in release r1; the first ten are also in r0, which comes first and says another floor.

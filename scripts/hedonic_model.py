@@ -19,7 +19,7 @@ import numpy as np
 import polars as pl
 
 SCHEMA_VERSION = 1
-TREE_SCHEMA_VERSION = 2  # 95% intervals with interval_level; readers older than 2026-12-14 refuse it
+TREE_SCHEMA_VERSION = 3  # floors, and a second interval for a home whose floor is unknown; readers without floors refuse it
 KIND = "hedonic_ridge"
 TREE_KIND = "single_tree"
 AVAILABLE_DAYS = 90
@@ -264,7 +264,7 @@ def load_hedonic(path: Path | str | None) -> dict | None:
         payload = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    schemas = {KIND: (SCHEMA_VERSION,), TREE_KIND: (SCHEMA_VERSION, TREE_SCHEMA_VERSION)}
+    schemas = {KIND: (SCHEMA_VERSION,), TREE_KIND: (SCHEMA_VERSION, 2, TREE_SCHEMA_VERSION)}
     if not isinstance(payload, dict) or payload.get("schema_version") not in schemas.get(payload.get("kind"), ()):
         return None
     if payload.get("status") != "experimental" or payload.get("version") != _version(payload):
