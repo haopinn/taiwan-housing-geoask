@@ -2,6 +2,7 @@
 
     input / market     the release files read, and the market a deal is counted in
     trade, total, area the source columns of the trade date, the total and the building area
+    floor              the source column of the floor text (移轉層次 for sales, 租賃層次 for rent); the total is 總樓層數
     vocabulary         the scope of silver_objects / silver_uses that keeps a row (and whether its object has parking)
     requires_type      the building type must be one of silver_building_types (else the row is out of scope)
     default_type       the type given to a row whose type is not in silver_building_types
@@ -15,7 +16,7 @@
     signature          'sale' compares object, area in m² and parking; 'lease' compares area in ping
 -#}
 {% macro silver_market(name) %}
-{%- set sale = {"trade": "交易年月日", "total": "總價元", "area": "建物移轉總面積平方公尺", "vocabulary": "sale",
+{%- set sale = {"trade": "交易年月日", "total": "總價元", "area": "建物移轉總面積平方公尺", "floor": "移轉層次", "vocabulary": "sale",
                 "requires_type": true, "default_type": none, "cancellation": true, "verifies_lease": false,
                 "row_id": "coalesce(CAST(r.source_row_id AS VARCHAR), 'None')", "price": "net_of_parking",
                 "finite_price": true, "signature": "sale"} -%}
@@ -27,6 +28,7 @@
     "resale": resale,
     "presale": presale,
     "rent": {"input": "rent", "market": "rent", "trade": "租賃年月日", "total": "總額元", "area": "建物總面積平方公尺",
+             "floor": "租賃層次",
              "vocabulary": "rent", "requires_type": false, "default_type": "other", "cancellation": false,
              "completion": true, "presale_by_completion": false, "verifies_lease": true,
              "row_id": "py_text(CAST(r.source_row_id AS VARCHAR))", "price": "gross_per_ping", "finite_price": false,
@@ -70,7 +72,10 @@
         nullif(py_text(r."都市土地使用分區"), '') as urban_zone,
         nullif(py_text(r."非都市土地使用分區"), '') as rural_zone,
         nullif(py_text(r."非都市土地使用編定"), '') as land_use,
-        lvr_zone_group(r."都市土地使用分區", r."非都市土地使用分區") as zone_group
+        lvr_zone_group(r."都市土地使用分區", r."非都市土地使用分區") as zone_group,
+        case when lvr_floor(r."{{ m.floor }}") > lvr_total_floors(r."總樓層數") then NULL
+             else lvr_floor(r."{{ m.floor }}") end as floor,
+        lvr_total_floors(r."總樓層數") as total_floors
     from {{ ref('stg_silver__' ~ m.input) }} r
     join inputs i on i.path = r.filename
     cross join notes n
@@ -121,7 +126,8 @@
 {{ name }}_candidates as (
     select market_input, market, county, town, record_id, release, row_id, released, trade_date,
         input_index, file_row_number, special, base_reason,
-        urban_zone, rural_zone, land_use, zone_group,  -- not in the signature: a respelled zone is no conflict
+        urban_zone, rural_zone, land_use, zone_group,  -- not in the signature: a respelled zone or floor is no conflict
+        floor, total_floors,
         {% if m.verifies_lease %}case when verified_whole then 'rent' else 'rent_reported' end
         {%- elif m.presale_by_completion %}case when base_reason is null and completed is not null
             and completed > trade_date then 'presale' else market end

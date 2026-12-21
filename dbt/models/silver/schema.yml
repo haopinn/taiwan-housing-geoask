@@ -31,6 +31,12 @@ models:
           - accepted_values:
               arguments:
                 values: [residential, commercial, industrial, agricultural, mixed, other, non_urban]
+      - name: floor
+        description: >-
+          Lowest above-ground floor of the unit (macro lvr_floor); -1 for a basement only. NULL when the text is
+          unreadable or above total_floors.
+      - name: total_floors
+        description: 總樓層數 of the building (macro lvr_total_floors); NULL when unreadable.
   - name: fct_deal_members
     description: Every release occurrence (release, row_id) of a deal.
     columns:
