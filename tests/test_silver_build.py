@@ -369,3 +369,45 @@ def test_precision_marks_points_shared_by_five_addresses_as_road_centres(built):
     assert {record: located[deals[record]]["precision"] for record in ("0001", "0011", "0021", "0006", "P001")} == {
         "0001": "road_center", "0011": "road_center", "0021": "road_center", "0006": "building", "P001": "building"}
     assert {r["provider"] for r in located.values()} == {"moa"}
+
+
+SILVER_STAGING = {
+    "sales": "stg_silver__sales",
+    "presale": "stg_silver__presale",
+    "rent": "stg_silver__rent",
+    "inputs": "stg_silver__inputs",
+    "moa_locations": "stg_moa__locations",
+    "moa_source_links": "stg_moa__source_links",
+    "moa_location_villages": "stg_moa__location_villages",
+    "history_links": "stg_history__links",
+}
+
+
+def test_silver_manifest_sources_exposures_and_row_counts(built):
+    _, _, app, training, *_ = built
+    model = "model.house_pricing."
+    source = "source.house_pricing.silver_raw."
+    exposure = "exposure.house_pricing."
+    test_id = "test.house_pricing.assert_silver_source_staging_counts"
+    app_dependencies = {model + name for name in ("fct_deals", "fct_deal_exclusions", "fct_located_deals")}
+    app_dependencies |= {source + name for name in ("inputs", "sales", "rent")}
+    training_dependencies = {model + name for name in (
+        "fct_deals", "fct_deal_members", "fct_deal_exclusions", "fct_located_deals",
+        "fct_deals_uncleaned", "fct_deal_members_uncleaned", "fct_points",
+    )} | {source + "inputs"}
+    for build_dir in (app, training):
+        target = build_dir / "dbt-target"
+        manifest = json.loads((target / "manifest.json").read_text())
+        assert {key for key in manifest["sources"] if key.startswith(source)} == {
+            source + name for name in SILVER_STAGING
+        }
+        for name, staging in SILVER_STAGING.items():
+            assert manifest["nodes"][model + staging]["depends_on"]["nodes"] == [source + name]
+        dependencies = manifest["nodes"][test_id]["depends_on"]["nodes"]
+        assert set(dependencies) == {source + name for name in SILVER_STAGING} | {
+            model + name for name in SILVER_STAGING.values()
+        }
+        assert set(manifest["exposures"]) == {exposure + "valuation_training", exposure + "p0b_application"}
+        assert set(manifest["exposures"][exposure + "p0b_application"]["depends_on"]["nodes"]) == app_dependencies
+        assert set(manifest["exposures"][exposure + "valuation_training"]["depends_on"]["nodes"]) == training_dependencies
+        assert "PASS assert_silver_source_staging_counts" in (build_dir / "dbt-build.log").read_text()

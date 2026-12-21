@@ -16,6 +16,8 @@ jobs:
     steps:
       - name: Check out
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - name: Set up uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
@@ -24,6 +26,61 @@ jobs:
 
       - name: Check lockfile
         run: uv lock --check
+
+      - name: Install dlin
+        run: |
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --output dlin.tar.xz https://github.com/eitsupi/dlin/releases/download/v0.4.0/dlin-x86_64-unknown-linux-gnu.tar.xz
+          echo 'b4c08b5bbf65bf91da026e3e3514ad231ec4079718d218c28f8e8ba4bb223d49  dlin.tar.xz' | sha256sum --check
+          mkdir dlin
+          tar -xJf dlin.tar.xz -C dlin --strip-components=1
+          echo "$RUNNER_TEMP/dlin" >> "$GITHUB_PATH"
+
+      - name: Generate lineage
+        id: lineage
+        run: |
+          uv run --locked python -m scripts.generate_lineage
+          if [ -n "$(git status --porcelain -- docs/data-flow.md docs/dbt-lineage.md)" ]; then
+            echo 'drift=true' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload regenerated lineage
+        if: steps.lineage.outputs.drift == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: lineage-docs
+          path: |
+            docs/data-flow.md
+            docs/dbt-lineage.md
+          if-no-files-found: error
+
+      - name: Update PR lineage
+        if: >-
+          steps.lineage.outputs.drift == 'true' &&
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.event.pull_request.head.ref != github.event.repository.default_branch
+        env:
+          GH_TOKEN: ${{ secrets.LINEAGE_BOT_TOKEN }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: |
+          jq -n --rawfile overview docs/data-flow.md --rawfile lineage docs/dbt-lineage.md \
+            '{query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }", variables: {input: {
+              branch: {repositoryNameWithOwner: env.GITHUB_REPOSITORY, refName: ("refs/heads/" + env.PR_BRANCH)},
+              expectedHeadOid: env.PR_HEAD,
+              message: {headline: "docs: regenerate lineage"},
+              fileChanges: {additions: [
+                {path: "docs/data-flow.md", contents: ($overview | @base64)},
+                {path: "docs/dbt-lineage.md", contents: ($lineage | @base64)}
+              ]}
+            }}}' | gh api graphql --input - --jq '.data.createCommitOnBranch.commit.oid'
+
+      - name: Require current lineage
+        if: steps.lineage.outputs.drift == 'true'
+        run: |
+          echo '::error::Lineage docs changed. Use the generated artifact or wait for the bot commit.'
+          exit 1
 
       - name: Run tests
         run: uv run --locked --all-extras --with pytest python -m pytest -q tests

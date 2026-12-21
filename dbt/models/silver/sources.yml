@@ -1,0 +1,53 @@
+version: 2
+
+sources:
+  - name: silver_raw
+    schema: silver_raw
+    description: Validated transaction inputs and build-scoped Parquet snapshots.
+    tables:
+      - name: sales
+        config:
+          external_location: >-
+            {% if var('silver_sources', {}).get('sales', {}).get('files', []) %}
+            read_parquet(['{{ var('silver_sources', {}).get('sales', {}).get('files', []) | join("', '") | replace('{', '{{') | replace('}', '}}') }}'],
+            union_by_name = true, filename = true, file_row_number = true)
+            {% else %}(select null where false){% endif %}
+      - name: presale
+        config:
+          external_location: >-
+            {% if var('silver_sources', {}).get('presale', {}).get('files', []) %}
+            read_parquet(['{{ var('silver_sources', {}).get('presale', {}).get('files', []) | join("', '") | replace('{', '{{') | replace('}', '}}') }}'],
+            union_by_name = true, filename = true, file_row_number = true)
+            {% else %}(select null where false){% endif %}
+      - name: rent
+        config:
+          external_location: >-
+            {% if var('silver_sources', {}).get('rent', {}).get('files', []) %}
+            read_parquet(['{{ var('silver_sources', {}).get('rent', {}).get('files', []) | join("', '") | replace('{', '{{') | replace('}', '}}') }}'],
+            union_by_name = true, filename = true, file_row_number = true)
+            {% else %}(select null where false){% endif %}
+      - name: inputs
+        config:
+          external_location: >-
+            {% if var('silver_inputs', '') %}read_parquet('{{ var('silver_inputs', '') | replace('{', '{{') | replace('}', '}}') }}')
+            {% else %}(select null where false){% endif %}
+      - name: moa_locations
+        config:
+          external_location: >-
+            {% if var('silver_build_dir', '') %}read_parquet('{{ var('silver_build_dir', '') | replace('{', '{{') | replace('}', '}}') }}/moa_locations.parquet')
+            {% else %}(select null where false){% endif %}
+      - name: moa_source_links
+        config:
+          external_location: >-
+            {% if var('silver_build_dir', '') %}read_parquet('{{ var('silver_build_dir', '') | replace('{', '{{') | replace('}', '}}') }}/moa_source_links.parquet')
+            {% else %}(select null where false){% endif %}
+      - name: moa_location_villages
+        config:
+          external_location: >-
+            {% if var('silver_build_dir', '') %}read_parquet('{{ var('silver_build_dir', '') | replace('{', '{{') | replace('}', '}}') }}/moa_location_villages.parquet')
+            {% else %}(select null where false){% endif %}
+      - name: history_links
+        config:
+          external_location: >-
+            {% if var('silver_build_dir', '') %}read_parquet('{{ var('silver_build_dir', '') | replace('{', '{{') | replace('}', '}}') }}/history_links.parquet')
+            {% else %}(select null where false){% endif %}
