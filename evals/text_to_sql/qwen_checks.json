@@ -124,6 +124,77 @@
     "intent": "unsupported",
     "reason": "out_of_scope"
    }
+  },
+  {
+   "id": "floor-01",
+   "question": "這裡 30 坪、屋齡 10 年、三房的大樓，8 樓，總樓層 15，合理價多少？",
+   "expect": {
+    "intent": "query",
+    "query": {
+     "analysis": "estimate",
+     "area_ping": 30,
+     "age_years": 10,
+     "rooms": 3,
+     "building_types": [
+      "highrise"
+     ],
+     "floor": 8,
+     "total_floors": 15
+    }
+   }
+  },
+  {
+   "id": "floor-02",
+   "question": "預售大樓 28 坪兩房，12F/25F，估一下多少錢",
+   "expect": {
+    "intent": "query",
+    "query": {
+     "analysis": "estimate",
+     "kind": "presale",
+     "area_ping": 28,
+     "rooms": 2,
+     "building_types": [
+      "highrise"
+     ],
+     "floor": 12,
+     "total_floors": 25
+    }
+   }
+  },
+  {
+   "id": "floor-03",
+   "question": "在這裡租 20 坪一房的華廈，屋齡 5 年，共 9 層的 3 樓，月租估多少？",
+   "expect": {
+    "intent": "query",
+    "query": {
+     "analysis": "estimate",
+     "kind": "rent",
+     "area_ping": 20,
+     "rooms": 1,
+     "age_years": 5,
+     "building_types": [
+      "midrise"
+     ],
+     "floor": 3,
+     "total_floors": 9
+    }
+   }
+  },
+  {
+   "id": "floor-04",
+   "question": "住宅大樓 25 坪、屋齡 20 年、2 房，合理價多少？",
+   "expect": {
+    "intent": "query",
+    "query": {
+     "analysis": "estimate",
+     "area_ping": 25,
+     "age_years": 20,
+     "rooms": 2,
+     "building_types": [
+      "highrise"
+     ]
+    }
+   }
   }
  ],
  "dialogues": [
@@ -261,6 +332,49 @@
         "midrise",
         "highrise"
        ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "floor-d1",
+   "turns": [
+    {
+     "question": "公寓 26 坪、屋齡 35 年、3 房、4 樓，估多少？",
+     "expect": {
+      "intent": "query",
+      "query": {
+       "analysis": "estimate",
+       "area_ping": 26,
+       "age_years": 35,
+       "rooms": 3,
+       "building_types": [
+        "apartment"
+       ],
+       "floor": 4
+      }
+     }
+    },
+    {
+     "question": "整棟共 5 樓",
+     "expect": {
+      "intent": "query",
+      "query": {
+       "total_floors": 5
+      }
+     }
+    },
+    {
+     "question": "換成 12 樓之 3，總共 14 層的大樓",
+     "expect": {
+      "intent": "query",
+      "query": {
+       "building_types": [
+        "highrise"
+       ],
+       "floor": 12,
+       "total_floors": 14
       }
      }
     }

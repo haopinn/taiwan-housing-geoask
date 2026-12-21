@@ -36,7 +36,7 @@ months：期間換算成月數，1 到 60。指定從 2017 年起或看全部歷
 building_types：apartment＝公寓，midrise＝華廈，highrise＝住宅大樓或大樓。屋型不限時回傳全部三種。
 radius_m：500 或 1000。
 budget_wan：預算，單位萬元。
-area_ping、age_years、rooms：要估價的物件的坪數、屋齡、房數。
+area_ping、age_years、rooms：要估價的物件的坪數、屋齡、房數。floor 是物件所在樓層，total_floors 是建物總樓層，例如「8樓/共15樓」→ floor=8、total_floors=15；「大樓」是屋型，不是樓層。
 """
 CHART_INSTRUCTIONS = """chart：使用者要畫圖、指定圖表類型或欄位，或問多年度走勢時，analysis 填 chart，並在 chart 填要改的欄位，沒提到的填 null。只調整圖表時，analysis 也填 chart，其餘欄位填 null。預測未來價格填 unsupported，reason 為 forecast。
 chart 欄位：
@@ -83,12 +83,15 @@ class Patch(BaseModel):
     area_ping: Annotated[float, Field(gt=0, allow_inf_nan=False)] | None
     age_years: Annotated[float, Field(ge=0, allow_inf_nan=False)] | None
     rooms: Annotated[int, Field(ge=0, le=20)] | None
+    floor: Annotated[int, Field(ge=1, le=150)] | None
+    total_floors: Annotated[int, Field(ge=1, le=150)] | None
     chart: ChartPatch | None
 
 
 PATCH_SCHEMA = schema_json(Patch)
 DEFAULT_QUERY = {"analysis": None, "kind": "resale", "months": HISTORY_PERIOD, "building_types": ["apartment", "midrise", "highrise"],
-                 "radius_m": 1000, "budget_wan": None, "area_ping": None, "age_years": None, "rooms": None, "chart": None}
+                 "radius_m": 1000, "budget_wan": None, "area_ping": None, "age_years": None, "rooms": None,
+                 "floor": None, "total_floors": None, "chart": None}
 ANALYSIS_NAMES = {"summary": "房價概況", "trend": "歷史走勢", "by_type": "屋型價差", "total_hist": "總價分布",
                   "budget": "預算涵蓋", "vs_district": "與行政區比較", "age_price": "屋齡與單價",
                   "new_build": "新成屋上漲", "estimate": "合理價估算", "chart": "自訂圖表"}
@@ -197,6 +200,8 @@ def missing_text(query: dict) -> str | None:
     if query["analysis"] == "budget" and query["budget_wan"] is None:
         return "請提供預算金額（萬元），例如 1500。"
     if query["analysis"] == "estimate":
+        if query["floor"] is not None and query["total_floors"] is not None and query["floor"] > query["total_floors"]:
+            return "樓層不能高於總樓層，請再確認。"
         missing = []
         types = query["building_types"]
         if kind == "presale":
@@ -362,6 +367,29 @@ def comparables_text(result: dict, kind: str) -> str:
             f"（中間一半 {fmt(comparables['p25'])}–{fmt(comparables['p75'])}）。")
 
 
+def floor_text(query: dict) -> str:
+    """The floor part of an estimate's subject, after the rooms."""
+    floor, total = query["floor"], query["total_floors"]
+    if floor is not None and total is not None:
+        return f"、{fmt(floor)} 樓/共 {fmt(total)} 樓"
+    if floor is not None:
+        return f"、{fmt(floor)} 樓"
+    if total is not None:
+        return f"、共 {fmt(total)} 樓"
+    return ""
+
+
+def floor_hint(query: dict) -> str:
+    floor, total = query["floor"], query["total_floors"]
+    if floor is None and total is None:
+        return "補上樓層（例如 8 樓/共 15 樓）會更準。"
+    if total is None:
+        return "補上總樓層會更準。"
+    if floor is None:
+        return "補上所在樓層會更準。"
+    return ""
+
+
 def estimate_answer(result: dict, query: dict) -> str:
     kind = query["kind"]
     estimate = result["estimate"]
@@ -373,12 +401,20 @@ def estimate_answer(result: dict, query: dict) -> str:
     rent, presale = kind == "rent", kind == "presale"
     unit, total_unit = ("元/坪/月", "元") if rent else ("萬元/坪", "萬元")
     if presale:
-        subject = f"預售{TYPE_NAMES[query['building_types'][0]]} {fmt(query['area_ping'])} 坪、{fmt(query['rooms'])} 房"
+        subject = (f"預售{TYPE_NAMES[query['building_types'][0]]} {fmt(query['area_ping'])} 坪、"
+                   f"{fmt(query['rooms'])} 房{floor_text(query)}")
         scope_note = f"預售資料沒有座標，這是{district}的水準。"
     else:
         subject = (f"{TYPE_NAMES[query['building_types'][0]]} {fmt(query['area_ping'])} 坪、"
-                   f"屋齡 {fmt(query['age_years'])} 年、{fmt(query['rooms'])} 房")
-        scope_note = "已納入圖釘位置，未納入樓層和屋況。" if "thin" in metrics else f"這是{district}的平均水準，未納入路段、樓層和屋況。"
+                   f"屋齡 {fmt(query['age_years'])} 年、{fmt(query['rooms'])} 房{floor_text(query)}")
+        if metrics.get("floors"):
+            scope_note = ("已納入圖釘位置和樓層，未納入屋況。" if query["floor"] is not None
+                          else "已納入圖釘位置，未納入樓層和屋況。")
+        else:
+            scope_note = ("已納入圖釘位置，未納入樓層和屋況。" if "thin" in metrics
+                          else f"這是{district}的平均水準，未納入路段、樓層和屋況。")
+    if metrics.get("floors"):
+        scope_note += floor_hint(query)
     if metrics.get("thin"):
         scope_note += "這個縣市的回測樣本不足 100 筆，區間可能偏窄。"
     yield_note = ""
@@ -521,6 +557,10 @@ def filter_rows(query: dict, changed: list[str], touched: list[str], patch: dict
             rows.append(("屋齡", f"{fmt(query['age_years'])} 年", "age_years"))
         if query["rooms"] is not None:
             rows.append(("房數", f"{query['rooms']} 房", "rooms"))
+        if query["floor"] is not None:
+            rows.append(("樓層", f"{query['floor']} 樓", "floor"))
+        if query["total_floors"] is not None:
+            rows.append(("總樓層", f"{query['total_floors']} 樓", "total_floors"))
     return [{"label": label, "value": value,
              "origin": ("本輪修改" if field in changed else "本輪指定" if patch[field] is not None
                         else "沿用" if field in touched else "預設")}

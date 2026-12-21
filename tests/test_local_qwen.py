@@ -46,6 +46,7 @@ def test_period_is_independent_of_age_and_chart_grain(monkeypatch):
     ("12樓之3", (12, None)), ("公寓五樓", (5, None)), ("五層公寓", (None, 5)), ("樓高二十一層", (None, 21)), ("15層樓", (None, 15)),
     ("共15樓", (None, 15)), ("總樓層改成20", (None, 20)), ("改成十二樓", (12, None)), ("3房2廳30坪屋齡10年8樓", (8, None)),
     ("住宅大樓", (None, None)), ("這棟大樓30坪", (None, None)), ("總共30坪3房", (None, None)), ("地下一樓", (None, None)), ("B1樓", (None, None)),
+    ("地下十一樓", (None, None)), ("B12樓", (None, None)), ("一百二十樓", (None, None)),
     ("樓層高一點比較貴嗎", (None, None)), ("近5年的房價", (None, None)), ("2/3的人", (None, None))])
 def test_floors_are_read_from_the_question(text, expected):
     assert qwen.floors(text) == expected

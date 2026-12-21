@@ -210,7 +210,7 @@ def test_patch_contract_is_strict_and_lists_every_field():
         with pytest.raises(ValidationError):
             patch(**bad)
     schema = json.loads(PATCH_SCHEMA)
-    assert set(schema["required"]) == set(schema["properties"]) and len(schema["properties"]) == 12
+    assert set(schema["required"]) == set(schema["properties"]) and len(schema["properties"]) == 14
 
 
 def pi_reply():

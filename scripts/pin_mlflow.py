@@ -3,7 +3,9 @@
 Stores (under data/mlflow, not in Git):
   mlflow.db      MLflow tracking and registry (SQLite)
   artifacts/     MLflow artifact root
-  monitor.db     aggregate request counts only (no coordinates, identifiers or values)
+The aggregate request counts (data/p0b/valuation_monitor.db) live outside data/mlflow: the public sandbox
+mounts the registry read-only, while the served process still has to write them. They hold no coordinates,
+identifiers or values.
 
 Commands (run from the repo root):
   python -m scripts.pin_mlflow register-single --model PATH
@@ -19,6 +21,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import sqlite3
 import subprocess
 import sys
@@ -33,7 +36,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data" / "mlflow"
 MLFLOW_DB = DATA / "mlflow.db"
 ARTIFACTS = DATA / "artifacts"
-MONITOR_DB = DATA / "monitor.db"
+MONITOR_DB = ROOT / "data" / "p0b" / "valuation_monitor.db"
 TRACKING_URI = f"sqlite:///{MLFLOW_DB}"
 EXPERIMENT = "valuation-single"
 MONITOR_EXPERIMENT = "valuation-monitor"
@@ -42,6 +45,7 @@ PAYLOAD_NAME = "single_model.json"
 ALIAS = "champion"
 TAIPEI = ZoneInfo("Asia/Taipei")
 
+os.environ.setdefault("MLFLOW_DISABLE_TELEMETRY", "true")  # MLflow phones home by default; serving must not
 try:  # the mlflow extra is optional; the serving path must still import without it
     from mlflow.models import set_model as _set_model
     from mlflow.pyfunc import PythonModel as _PythonModel
