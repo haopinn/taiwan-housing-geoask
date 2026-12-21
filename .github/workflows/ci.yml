@@ -9,8 +9,8 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    name: Test
+  lineage:
+    name: Lineage
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -82,6 +82,22 @@ jobs:
         run: |
           echo '::error::Lineage docs changed. Use the generated artifact or wait for the bot commit.'
           exit 1
+
+  test:
+    name: Test
+    needs: lineage
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
 
       - name: Run tests
         run: uv run --locked --all-extras --with pytest python -m pytest -q tests
