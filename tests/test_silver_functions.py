@@ -12,6 +12,8 @@ import duckdb
 import pytest
 from hypothesis import example, find, given, settings, strategies as st
 
+from research.floor_extra_trees import parse_floor, parse_total
+
 MACROS = Path(__file__).resolve().parents[1] / "dbt/macros/silver_functions.sql"
 
 
@@ -209,6 +211,48 @@ def test_the_zone_property_catches_reading_the_former_zone():
     broken.execute(sql.replace(line, "CREATE OR REPLACE MACRO zone_outside(t) AS t;"))
     plain, former, _ = find(ZONE_VARIANTS, lambda v: zone_group(broken, v[0] + v[1] + v[2]) != PLAIN_ZONES[v[0]])
     assert former and PLAIN_ZONES[plain] != "mixed"
+
+
+# ---- floors: the backtest's Python parser is the oracle ----
+
+FLOOR_TEXT = st.one_of(st.none(), st.text(alphabet="0123456789０１８零一二三四五六七八九十層地下，、至陽台夾+F \u3000", max_size=9),
+                       st.lists(st.sampled_from(["一層", "四層", "十層", "十一層", "二十一層", "地下層", "地下一層", "地下2層", "，", "陽台",
+                                                 "夾層", "整棟", "０８", "12", "011"]), max_size=4).map("".join))
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ("四層，陽台", 4), ("十一層，十二層", 11), ("二十一層", 21), ("011", 11), ("０８", 8), ("一層，地下層", 1), ("地下一層", -1),
+    ("地下層", -1), ("地下一層，二層", 2), ("一至四層", 1), ("1F+2F", 1), ("見其他登記事項", None), ("整棟租賃", None),
+    ("零層", None), ("二十二十層", None), ("", None), (None, None)])
+def test_floor_worked_examples(con, text, expected):
+    assert scalar(con, "select lvr_floor(?)", text) == expected == parse_floor(text)
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ("十五層", 15), ("15", 15), ("０１５", 15), (" 十層\u3000", 10), ("00Z", None), ("見使用執照", None), ("地下層", None),
+    ("十五", None), ("0", None), ("", None), (None, None)])
+def test_total_floors_worked_examples(con, text, expected):
+    assert scalar(con, "select lvr_total_floors(?)", text) == expected == parse_total(text)
+
+
+@settings(max_examples=800, deadline=None)
+@given(text=FLOOR_TEXT)
+@example("地下1一")
+@example("地下地下二層")
+@example("零十層")
+def test_floors_are_the_backtest_parser(con, text):
+    assert scalar(con, "select lvr_floor(?)", text) == parse_floor(text)
+    assert scalar(con, "select lvr_total_floors(?)", text) == parse_total(text)
+
+
+def test_the_floor_property_catches_reading_a_basement_as_a_floor():
+    """Mutation check: a macro that takes the lowest number without looking for 地下 disagrees somewhere."""
+    broken = duckdb.connect()
+    broken.execute(macro_sql())
+    broken.execute("CREATE OR REPLACE MACRO lvr_floor(t) AS list_min(list_transform(regexp_extract_all("
+                   "py_digits(py_text(t)), '[0-9]+'), lambda x: CAST(x AS BIGINT)))")
+    found = find(FLOOR_TEXT, lambda text: scalar(broken, "select lvr_floor(?)", text) != parse_floor(text))
+    assert found is not None
 
 
 def test_the_properties_catch_an_ascii_only_strip():
