@@ -233,8 +233,11 @@ def _write_json(path: Path, payload: dict) -> None:
 
 def build(profile: str = "app", as_of: date | None = None, output_root: Path = OUTPUT_ROOT, *,
           sources: dict[str, list[Path]] | None = None, archives=None, update_current: bool | None = None,
-          threads: int = 4, state: Path = STATE, boundary: Boundary | None = None) -> Path:
-    """Build one Silver directory and return it. Raises BuildError (manifest status "failed") when dbt fails."""
+          threads: int = 4, state: Path = STATE, boundary: Boundary | None = None, docs: bool = True) -> Path:
+    """Build one Silver directory and return it. Raises BuildError (manifest status "failed") when dbt fails.
+
+    docs=False leaves out the lineage pages, for builds nobody browses (tests).
+    """
     if profile not in PROFILES:
         raise BuildError(f"unknown profile {profile}")
     settings = PROFILES[profile]
@@ -277,8 +280,10 @@ def build(profile: str = "app", as_of: date | None = None, output_root: Path = O
             if not (build_dir / f"{name}.parquet").is_file():
                 raise BuildError(f"dbt build did not write {name}.parquet")
         # The lineage pages (dbt-target/index.html); docs are a by-product, so a failure here does not fail the build.
-        docs = _run_dbt(build_dir, variables, threads, ("docs", "generate", "--empty-catalog"))
-        manifest["lineage_docs"] = "dbt-target/index.html" if docs.returncode == 0 else "failed"
+        manifest["lineage_docs"] = "skipped"
+        if docs:
+            generated = _run_dbt(build_dir, variables, threads, ("docs", "generate", "--empty-catalog"))
+            manifest["lineage_docs"] = "dbt-target/index.html" if generated.returncode == 0 else "failed"
     except BaseException as error:
         manifest.update(status="failed", error=type(error).__name__)
         _write_json(build_dir / "manifest.json", manifest)
