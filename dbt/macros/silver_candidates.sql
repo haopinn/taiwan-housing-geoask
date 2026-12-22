@@ -53,7 +53,9 @@
         py_roc_date(py_text(r."{{ m.trade }}")) as trade_date,
         replace(py_text(r."鄉鎮市區"), '台', '臺') as town,
         {{ m.row_id }} as row_id,
-        len(list_filter(n.notes, lambda note: contains(py_text(r."備註"), note))) > 0 as special,
+        len(list_filter(n.special, lambda note: contains(py_text(r."備註"), note))) > 0
+            or (len(list_filter(n.kin, lambda note: contains(py_text(r."備註"), note))) > 0
+                and len(list_filter(n.transfer, lambda note: contains(py_text(r."備註"), note))) = 0) as special,
         {% if m.cancellation %}py_text(r."解約情形"){% else %}''{% endif %} as cancel_text,
         o.has_parking,
         py_text(r."交易標的") as object,

@@ -1,0 +1,14 @@
+version: 2
+
+seeds:
+  - name: silver_special_notes
+    description: Words in a register remark that decide whether a deal is an ordinary sale (see int_deals__candidates).
+    columns:
+      - name: note
+        data_tests: [not_null, unique]
+      - name: role
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [special, kin, transfer]

@@ -81,18 +81,23 @@ def test_history_starts_in_2017_and_keeps_gaps():
     assert all(row["n"] == 0 and row["mean"] is None for row in years)
 
 
-@given(st.lists(st.floats(2, 500), min_size=1, max_size=12))
-def test_resale_band_is_the_lowest_and_highest_price_from_five_deals_up(prices):
-    rows = [row(date(2025, 3, 1), price, "one site") for price in prices]
+def test_resale_band_is_p10_to_p90_and_presale_has_none():
+    rows = [row(date(2025, 3, 1), price, "one site") for price in (50.0, 10.0, 30.0, 20.0, 40.0)]
     result = history(rows, X, Y, date(2026, 12, 14), rows)
     entry = result["years"][-2]
+    assert (entry["lower"], entry["upper"]) == (14.0, 46.0)      # 0.4 of a step in from each end
+    assert result["presale"]["years"][-2]["lower"] is None
+
+
+@given(st.lists(st.floats(2, 500), min_size=1, max_size=40))
+def test_resale_band_needs_five_deals_and_leaves_a_tenth_out_on_each_side(prices):
+    entry = history([row(date(2025, 3, 1), price, "one site") for price in prices], X, Y, date(2026, 12, 14), [])["years"][-2]
     if len(prices) < 5:
         assert entry["lower"] is None and entry["upper"] is None
-    else:
-        assert entry["lower"] == pytest.approx(min(prices), abs=0.051)
-        assert entry["upper"] == pytest.approx(max(prices), abs=0.051)
-        assert entry["lower"] <= entry["mean"] <= entry["upper"]
-    assert result["presale"]["years"][-2]["lower"] is None
+        return
+    assert min(prices) - 0.051 <= entry["lower"] <= entry["upper"] <= max(prices) + 0.051
+    assert sum(price < entry["lower"] - 0.051 for price in prices) <= 0.1 * (len(prices) - 1) + 1
+    assert sum(price > entry["upper"] + 0.051 for price in prices) <= 0.1 * (len(prices) - 1) + 1
 
 
 def test_overview_endpoint(tmp_path):

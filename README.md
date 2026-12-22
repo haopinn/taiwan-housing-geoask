@@ -163,7 +163,7 @@ dbt 核對來源與暫存表的筆數，地圖和問答服務直接讀取 Parque
 | [服務端點](app/p0b.py) | 用途與版本管理 |
 |---|---|
 | `/api/ask` | 落釘問答。啟動時以 `--hedonic` 指定模型 JSON，或以 `--hedonic-registry` 讀取 MLflow champion（兩者互斥）。公開站讀 champion。JSON 載入時檢查內容雜湊；換版或切回舊版用 `scripts.pin_mlflow` 的 `promote`／`rollback`，再重啟服務。每次估價在 `data/p0b/valuation_monitor.db` 記一筆彙總（市場、模型版本、狀態、區間寬度、時間，無座標），只記服務流量，不是估價準確度。 |
-| `/api/pin-overview` | 圖釘附近的年度平均單價和最低–最高單價，直接使用成交資料。 |
+| `/api/pin-overview` | 圖釘附近的年度平均單價和 P10–P90 單價，直接使用成交資料。 |
 
 無法估價時，成屋和租金仍會顯示相似成交或租約的統計，樣本不足時會加註。預售屋只說明無法估價的原因。[模型服務測試](tests/test_tree_serving.py)
 
