@@ -51,6 +51,21 @@ FILTER_CUES = {
     "rooms": NUMBER + r"房",
 }
 ALL_TYPES = re.compile(r"(?:屋型|房型|建物類型)不限|不限(?:屋型|房型|建物類型)")  # the model may drop this reset
+CN_DIGITS = {"一": 1, "二": 2, "兩": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
+# The look-behind keeps a match from starting inside a longer number (地下十一樓 is not 一樓).
+FLOOR_NUMBER = r"(?<![\d零〇一二三四五六七八九十百])(?:\d{1,3}|[一二三四五六七八九]?十[一二三四五六七八九]?|[一二三四五六七八九兩])"
+# Slash forms set the floor too: the number before the slash is the floor, the one after it the total. A total without
+# a unit must end the phrase, so 8樓/30坪 names no total.
+SLASH = re.compile(rf"(?P<floor>{FLOOR_NUMBER})(?P<fu>[樓層Ff])?[/／]"
+                   rf"(?:總共|共)?(?P<total>{FLOOR_NUMBER})(?P<tu>[樓層Ff]|(?=$|[，。、；！？,;!?)）]))")
+TOTAL_PATTERNS = (
+    re.compile(rf"總樓層(?:數|是|為|有|改成|改為|[:：])*(?P<n>{FLOOR_NUMBER})"),
+    re.compile(rf"(?:[總一]?共|樓高|地上)(?P<n>{FLOOR_NUMBER})[樓層Ff]"),
+    re.compile(rf"(?P<n>{FLOOR_NUMBER})層樓"),
+    re.compile(rf"(?P<n>{FLOOR_NUMBER})層的?(?:住宅|電梯|社區)*(?:大樓|大廈|華廈|公寓)"),
+)
+# A 地下 or B before the number makes it a basement level, and 一層兩戶 is a layout, not a floor.
+FLOOR = re.compile(rf"(?<!地下)(?<![Bb])(?P<n>{FLOOR_NUMBER})[樓層Ff](?!{FLOOR_NUMBER}戶)")
 ANALYSIS_CUE = re.compile(r"行情|概況|成交量|房價|價格|單價|價差|分布|分佈|趨勢|走勢|漲|比較|貴|便宜|預算|涵蓋|買得|佔|占|合理|估|多少錢|月租多少|關聯|關係")
 
 
@@ -66,6 +81,38 @@ def radius(text: str) -> int | None:
     if value not in meters:
         raise ChatFailure(422, "請指定 500 公尺或 1 公里的半徑。")
     return meters[value]
+
+
+def _number(text: str) -> int:
+    if text.isdigit():
+        return int(text)
+    if "十" not in text:
+        return CN_DIGITS[text]
+    tens, _, ones = text.partition("十")
+    return (CN_DIGITS[tens] if tens else 1) * 10 + (CN_DIGITS[ones] if ones else 0)
+
+
+def _floor_number(text: str) -> int:
+    value = _number(text)
+    if not 1 <= value <= 150:
+        raise ChatFailure(422, "請指定 1 到 150 之間的樓層。")
+    return value
+
+
+def floors(text: str) -> tuple[int | None, int | None]:
+    """Floor and total floors named in the question; the caller decides whether they apply."""
+    for match in SLASH.finditer(text):
+        if match["fu"] or match["tu"]:
+            return _floor_number(match["floor"]), _floor_number(match["total"])
+    total = None
+    for pattern in TOTAL_PATTERNS:
+        match = pattern.search(text)
+        if match:
+            total = _floor_number(match["n"])
+            text = f"{text[:match.start()]}，{text[match.end():]}"  # keeps the numbers around it apart
+            break
+    match = FLOOR.search(text)
+    return (_floor_number(match["n"]) if match else None), total
 
 
 def period(text: str, proposed: int | str | None) -> int | str | None:
@@ -150,7 +197,8 @@ def chart_turn(text: str, current: dict):
 
 def interpret_local(question: str, query: dict | None) -> Patch:
     current = query or DEFAULT_QUERY
-    text = re.sub(r"\s+", "", question)
+    # 「屋齡 20 8樓」 are two numbers: keep them apart when the spaces go.
+    text = re.sub(r"\s+", "", re.sub(r"(?<=\d)\s+(?=\d{1,3}\s*[樓層Ff/／])", "，", question))
     charting = chart_turn(text, current)
     system, schema = (CHART_SYSTEM, ChartTurn) if charting else (QUERY_SYSTEM, QueryTurn)
     instruction = FOLLOW_UP if query else FIRST
@@ -192,6 +240,8 @@ def ground(text: str, patch: Patch, query: dict | None) -> Patch:
     values = patch.model_dump()
     values["months"] = period(text, patch.months)
     values["radius_m"] = radius(text)
+    # The model may swap or invent floors; charts have no floor filter.
+    values["floor"], values["total_floors"] = (None, None) if charting else floors(text)
     for field, cue in FILTER_CUES.items():
         if not re.search(cue, text, re.I):
             values[field] = None

@@ -71,13 +71,6 @@ def test_the_fence_drops_prices_three_times_off_the_training_median():
         assert fence(rows, reference).height == 1
 
 
-def test_the_median_baseline_lines_up_with_its_rows():
-    reference = pl.concat([group([30] * 5), group([60] * 5, town="大安區"), group([0.1] * 5, kind="rent")])
-    rows = pl.concat([group([1]), group([1], town="大安區"), group([1], kind="rent"), group([1], town="內湖區"), group([1])] * 400)
-    found = tree_model._typical(rows, reference)                     # 內湖區 falls back to the county: 45
-    assert found.tolist() == [30, 60, 0.1, 45, 30] * 400
-
-
 def rows_for_split():
     cut, later = ORIGIN - timedelta(days=91), date(2026, 9, 30)
     cases = [  # kind, available_on, trade_date, age, x
@@ -122,6 +115,9 @@ def test_interval_widths_come_from_deals_signed_after_the_calibrator_stopped_lea
     assert [part["deal_id"].to_list() for part in calibration_split(frame, origin)] == [[0, 1, 2], [6, 7, 8, 9]]
 
 
+ROOF = {"floor": 5, "total_floors": 14}
+
+
 def projects(n=400, seed=5):
     """Presale contracts come in projects: each sells 40 over five months, at its own price and its own floor area."""
     rng = np.random.default_rng(seed)
@@ -134,11 +130,11 @@ def projects(n=400, seed=5):
             trade = start + timedelta(days=int(rng.integers(0, 150)))
             price = math.exp(level + float(rng.normal(0, 0.03)))
             rows.append({**place, "kind": "presale", "trade_date": trade, "area_ping": area, "age_years": None, "x": None, "y": None,
-                         "price_wan_ping": price, "available_on": trade + timedelta(days=90)})
+                         "price_wan_ping": price, "available_on": trade + timedelta(days=90), **ROOF})
     for i in range(1100):
         trade = date(2022, 7, 1) + timedelta(days=i)
         rows.append({**place, "kind": "resale", "trade_date": trade, "area_ping": 30.0, "age_years": float(i % 40),
-                     "x": 200_000.0 + i, "y": 2_700_000.0, "price_wan_ping": 40.0, "available_on": trade + timedelta(days=90)})
+                     "x": 200_000.0 + i, "y": 2_700_000.0, "price_wan_ping": 40.0, "available_on": trade + timedelta(days=90), **ROOF})
     return pl.DataFrame(rows, schema_overrides={"x": pl.Float64, "y": pl.Float64, "age_years": pl.Float64})
 
 
@@ -148,13 +144,13 @@ def test_the_interval_covers_projects_nobody_has_seen_before(monkeypatch):
     known, test = split(frame, origin, date(2025, 7, 1))
     test = test.filter(pl.col("kind") == "presale")
     missed = np.abs(np.log(test["price_wan_ping"].to_numpy()) - predict_log(fit(known), test))
-    width = tree_model._halves(frame, origin)["presale"]["counties"]["臺中市"]
+    width = tree_model._halves(frame, origin)[0]["presale"]["counties"]["臺中市"]
     assert test.height > 2000 and 0.9 <= (missed <= width).mean() <= 1.0      # the 91-day rule covered 61% at 80%
 
 
-def synthetic(n=7000, seed=11):
-    """All three kinds in three cities. Homes and leases depend on the place, presale contracts on the area."""
-    rng = np.random.default_rng(seed)
+def synthetic(n=7000, seed=11, per_floor=0.0):
+    """All three kinds in three cities. Homes and leases depend on the place, presale contracts on the area; `per_floor` adds to all."""
+    rng, tall = np.random.default_rng(seed), np.random.default_rng(seed + 1000)
     rows = []
     for i in range(n):
         kind = ("resale", "resale", "resale", "presale", "rent")[i % 5]
@@ -165,17 +161,20 @@ def synthetic(n=7000, seed=11):
         area, east, located = float(rng.uniform(15, 60)), float(rng.uniform(0, 12_000)), kind != "presale" and rng.random() < 0.8
         log_price = {"resale": 4 + 0.3 * c + east / 12_000 - 0.01 * (age or 0), "presale": 4 + 0.3 * c + 0.4 * math.log(area / 30),
                      "rent": -2.4 + 0.3 * c + east / 24_000 - 0.003 * (age or 0)}[kind] + float(rng.normal(0, 0.1))
+        total = int(tall.integers(5, 21))
+        floor = int(tall.integers(1, total + 1))
+        log_price += per_floor * (floor - 7)
         rows.append({"deal_id": i, "county": county, "town": town, "building_type": "highrise", "kind": kind,
                      "trade_date": trade, "area_ping": area, "rooms": int(rng.integers(1, 5)), "age_years": age,
                      "price_wan_ping": math.exp(log_price), "x": 200_000 + 100_000 * c + east if located else None,
                      "y": 2_700_000 + float(rng.uniform(0, 12_000)) if located else None,
-                     "available_on": trade + timedelta(days=90)})
+                     "available_on": trade + timedelta(days=90), "floor": floor, "total_floors": total})
     return pl.DataFrame(rows, schema_overrides={"x": pl.Float64, "y": pl.Float64, "age_years": pl.Float64})
 
 
 def test_prices_that_were_not_public_cannot_change_a_model(monkeypatch):
     monkeypatch.setattr(tree_model, "TREES", 30)
-    frame = synthetic(3000)
+    frame = synthetic(3000, per_floor=0.03)
     cut = ORIGIN - timedelta(days=91)
     tampered = frame.with_columns(pl.when(pl.col("available_on") > cut).then(pl.col("price_wan_ping") * 2)
                                   .otherwise("price_wan_ping"))
@@ -184,7 +183,10 @@ def test_prices_that_were_not_public_cannot_change_a_model(monkeypatch):
     later = frame.with_columns(pl.when(pl.col("available_on") > ORIGIN).then(pl.col("price_wan_ping") * 2)
                                .otherwise("price_wan_ping"))
     widths = tree_model._halves(frame, ORIGIN)
-    assert widths == tree_model._halves(later, ORIGIN) and all(widths[k]["default"] > 0 for k in widths)
+    assert widths == tree_model._halves(later, ORIGIN)
+    known, unknown = widths                                            # a home whose floor is not given gets a wider interval
+    assert set(known) == set(unknown) == {"resale", "presale", "rent"}
+    assert all(0 < known[k]["default"] < unknown[k]["default"] for k in known)
 
 
 def test_held_out_blocks_never_share_a_two_kilometre_square_with_training():
@@ -219,20 +221,32 @@ def test_the_paired_interval_resamples_whole_towns():
     assert few == paired_interval(diff, ["a"] * 200 + ["b"] * 200)
 
 
-GOOD = {"resale": {"n": 900, "single": 5.0, "baseline": 5.0, "p95": 15.0, "coverage": 0.95,
-                   "spatial": {"n": 900, "single": 6.0, "baseline": 6.0}, "spatiotemporal": {"n": 900, "single": 7.0, "baseline": 7.0}},
-        "presale": {"n": 900, "single": 8.0, "baseline": 10.0, "p95": 20.0, "coverage": 0.92},
-        "rent": {"n": 900, "single": 150.0, "baseline": 160.0, "p95": 400.0, "coverage": 0.98}}
-GOOD = {kind: {**row, "unseen": {"n": 400, "single": 5.0, "baseline": 5.0, "coverage": 0.95}} for kind, row in GOOD.items()}
+def score(mape, online, **more):
+    return {"n": 900, "single": 5.0, "baseline": 5.5, "p95": 15.0, "coverage": 0.95, "mape": mape, "baseline_mape": online, **more}
+
+
+def passing(mape, online, coverage=0.95, **more):
+    unseen = {"n": 400, "single": 5.0, "baseline": 5.0, "coverage": 0.95, "mape": 0.1, "baseline_mape": 0.1}
+    bare = {**score(online, online), "single": 5.4, "unseen": unseen, "counties": []}   # without a floor: not worse is enough
+    return {**score(mape, online), "coverage": coverage, "unseen": unseen, "counties": [], "no_floor": bare, **more}
+
+
+GOOD = {"resale": passing(0.14, 0.15, spatial=score(0.16, 0.17), spatiotemporal=score(0.16, 0.17)),
+        "presale": passing(0.12, 0.13, coverage=0.92), "rent": passing(0.13, 0.14, coverage=0.98)}
 
 
 def test_every_kind_has_its_own_verdict():
-    assert verdict(GOOD) == {"resale": [], "presale": [], "rent": []}          # homes: not worse is enough
-    bad = [("resale", {"single": 5.01}), ("resale", {"spatial": {"n": 9, "single": 6.1, "baseline": 6.0}}),
-           ("resale", {"spatiotemporal": {"n": 9, "single": 7.1, "baseline": 7.0}}),
-           ("presale", {"single": 10.0}), ("rent", {"single": 160.0})]         # the others must beat the median
-    bad += [(kind, {"coverage": c}) for kind in GOOD for c in (0.919, 0.981)] + [(kind, {"n": 99}) for kind in GOOD]
-    bad += [(kind, {"unseen": {"n": 400, "single": 5.0, "baseline": 5.0, "coverage": c}}) for kind in GOOD for c in (0.919, 0.981)]
+    """Everyone is judged against the model online today: better with a floor, not worse without one."""
+    assert verdict(GOOD) == {"resale": [], "presale": [], "rent": []}
+    bad = [("resale", {part: score(m, 0.17)}) for part in ("spatial", "spatiotemporal") for m in (0.17, 0.18)]
+    for kind, row in GOOD.items():
+        online, bare = row["baseline_mape"], row["no_floor"]
+        bad += [(kind, change) for change in (
+            {"mape": online}, {"n": 99}, {"no_floor": {**bare, "mape": online + 0.001}},
+            *({"coverage": c} for c in (0.919, 0.981)), *({"unseen": {**row["unseen"], "coverage": c}} for c in (0.919, 0.981)),
+            *({"no_floor": {**bare, "coverage": c}} for c in (0.919, 0.981)),
+            *({"no_floor": {**bare, "unseen": {**bare["unseen"], "coverage": c}}} for c in (0.919, 0.981)))]
+    assert len(bad) == 4 + 3 * 11
     for kind, change in bad:
         found = verdict({**GOOD, kind: {**GOOD[kind], **change}})
         assert len(found[kind]) == 1 and not any(found[k] for k in GOOD if k != kind), (kind, change)
@@ -245,7 +259,7 @@ def checked():
     patch.setattr(tree_model, "TREES", 60)
     patch.setattr(tree_model, "ONLINE_TREES", 60)
     patch.setattr(tree_model, "MIN_TEST", 20)
-    frame = synthetic()
+    frame = synthetic(per_floor=0.03)
     kin = frame.filter((pl.col("kind") == "resale") & (pl.col("deal_id") % 7 == 0)).with_columns(
         deal_id=pl.col("deal_id") + 100_000, price_wan_ping=pl.col("price_wan_ping") * 0.5)
     uncleaned = pl.concat([frame.filter(pl.col("kind") == "resale"), kin])     # sales to relatives at half price
@@ -258,8 +272,12 @@ def test_verify_measures_all_three_kinds_at_once(checked):
     json.dumps(checked, allow_nan=False)
     kinds = checked["kinds"]
     assert set(kinds) == {"resale", "presale", "rent"} and all(k["n"] > 20 for k in kinds.values())
-    assert kinds["resale"]["single"] < kinds["resale"]["baseline"]             # the online model learnt from relatives
-    assert kinds["presale"]["single"] < kinds["presale"]["baseline"] and kinds["rent"]["single"] < kinds["rent"]["baseline"]
+    for found in kinds.values():                                               # the online model cannot see the floor
+        assert found["single"] < found["baseline"] and found["mape"] < found["baseline_mape"]
+        bare = found["no_floor"]                                               # the same deals, with their floors hidden
+        assert bare["n"] == found["n"] and bare["baseline_mape"] == found["baseline_mape"]
+        assert bare["mape"] > found["mape"] and 0.85 < bare["coverage"] <= 1.0 and 0.85 < bare["unseen"]["coverage"] <= 1.0
+        assert {c["county"] for c in bare["counties"]} == {c["county"] for c in found["counties"]}
     assert 100 < kinds["rent"]["baseline"] < 1000                              # 元/坪/月, not 萬元
     assert kinds["resale"]["uncleaned"]["n"] > kinds["resale"]["n"] and kinds["resale"]["uncleaned"]["single"] > kinds["resale"]["single"]
     for part in ("spatial", "spatiotemporal"):
@@ -272,8 +290,10 @@ def test_verify_measures_all_three_kinds_at_once(checked):
         # The calibration rule was chosen on 2025, so the windows from 2026 on are also judged by themselves.
         assert 0 < found["unseen"]["n"] < found["n"] and 0.85 < found["unseen"]["coverage"] <= 1.0
     for part in ("spatial", "spatiotemporal"):
-        assert kinds["resale"][part]["p95"] > kinds["resale"][part]["single"] > 0
-    assert checked["interval_level"] == 0.95 and list(checked["coverage_band"]) == [0.92, 0.98]
+        square = kinds["resale"][part]
+        assert square["p95"] > square["single"] > 0 and square["mape"] < square["baseline_mape"]
+        assert square["mape"] < square["no_floor"]["mape"] < 1
+    assert checked["schema_version"] == 3 and checked["interval_level"] == 0.95 and list(checked["coverage_band"]) == [0.92, 0.98]
     # MAPE, the mean of |estimate - price| / price, is reported for every group.
     for found in kinds.values():
         for group in (found, found["unseen"], *found["counties"]):
@@ -294,26 +314,30 @@ def county(name, n, single):
     return {"county": name, "n": n, "single": single, "baseline": 9.0, "p95": 30.0, "coverage": 0.95, "thin": n < 100}
 
 
-VERIFIED = {"passed": True, "interval_level": 0.95, "coverage_band": [0.92, 0.98], "open": ["resale", "rent"], "failures": {"resale": [], "presale": ["x"], "rent": []}, "kinds": {
-    "resale": {**GOOD["resale"], "counties": [county("臺北市", 500, 11.0), county("臺東縣", 9, 3.0)]},
+VERIFIED = {"schema_version": 3, "passed": True, "interval_level": 0.95, "coverage_band": [0.92, 0.98], "open": ["resale", "rent"], "failures": {"resale": [], "presale": ["x"], "rent": []}, "kinds": {
+    "resale": {**GOOD["resale"], "counties": [county("臺北市", 500, 11.0), county("臺東縣", 9, 3.0)],
+               "no_floor": {**GOOD["resale"]["no_floor"], "counties": [county("臺北市", 500, 12.0), county("臺東縣", 9, 3.0)]}},
     "presale": {**GOOD["presale"], "counties": [county("臺中市", 500, 6.0)]},
-    "rent": {**GOOD["rent"], "counties": [county("臺北市", 120, 170.0)]}}}
+    "rent": {**GOOD["rent"], "single": 150.0, "counties": [county("臺北市", 120, 170.0)]}}}
 
 
 def test_a_published_model_is_one_file_for_all_kinds(tmp_path, monkeypatch):
     monkeypatch.setattr(tree_model, "TREES", 40)
-    as_of, frame = date(2026, 6, 10), synthetic(4000)
+    as_of, frame = date(2026, 6, 10), synthetic(4000, per_floor=0.03)
     payload = publish(frame, VERIFIED, as_of)
     assert (payload["kind"], payload["status"], payload["as_of"], payload["schema_version"], payload["open"]) == (
-        "single_tree", "experimental", "2026-06-10", 2, ["resale", "rent"])
+        "single_tree", "experimental", "2026-06-10", 3, ["resale", "rent"])
     public = frame.filter(pl.col("available_on") <= as_of)
     assert payload["model"] == fit(fence(public, public), trees=40) and len(payload["model"]["trees"]) == 40
-    assert payload["metrics"]["resale"] == {"mae": 5.0, "baseline_mae": 5.0, "p95": 15.0, "n_test": 900, "coverage": 0.95,
-                                            "counties": {"臺北市": 11.0}}        # a thin county has no figure of its own
+    assert payload["metrics"]["resale"] == {
+        "mae": 5.0, "baseline_mae": 5.5, "p95": 15.0, "n_test": 900, "coverage": 0.95, "mape": 0.14, "baseline_mape": 0.15,
+        "counties": {"臺北市": 11.0},                                            # a thin county has no figure of its own
+        "no_floor": {"mae": 5.4, "p95": 15.0, "coverage": 0.95, "mape": 0.15, "counties": {"臺北市": 12.0}}}
     assert payload["interval_level"] == 0.95
     assert payload["metrics"]["rent"]["mae"] == 150.0 and set(payload["metrics"]) == {"resale", "presale", "rent"}
     for kind in ("resale", "presale", "rent"):
-        assert set(payload["half_width_log"][kind]) == {"default", "counties"} and 0 < payload["half_width_log"][kind]["default"] < 0.6
+        known, unknown = payload["half_width_log"][kind], payload["half_width_log_no_floor"][kind]
+        assert set(known) == set(unknown) == {"default", "counties"} and 0 < known["default"] < unknown["default"] < 0.9
     assert payload["effects"][0]["name"] == "屋齡多 1 年" and payload["effects"][0]["pct"] < 0
 
     unseen = frame.with_columns(pl.when(pl.col("available_on") > as_of).then(pl.col("price_wan_ping") * 2)
@@ -342,20 +366,22 @@ def test_a_failed_check_cannot_be_published(tmp_path):
 
 def test_the_p95_error_is_an_observed_error_that_95_percent_stay_within():
     errors = pl.DataFrame({"single": [float(i) for i in range(1, 101)], "baseline": [0.0] * 100, "covered": [True] * 100,
-                           "pct": [0.0] * 100})
+                           "pct": [0.0] * 100, "baseline_pct": [0.0] * 100})
     assert tree_model._means(errors)["p95"] == 96.0                  # the 96th of 100 errors: 95 lie below it
     assert tree_model._means(errors.head(0))["p95"] == 0.0
 
 
 def test_mape_is_the_mean_percentage_error():
-    errors = pl.DataFrame({"single": [1.0, 3.0], "baseline": [0.0, 0.0], "covered": [True, False], "pct": [0.1, 0.3]})
-    assert tree_model._means(errors)["mape"] == pytest.approx(0.2)
-    assert tree_model._means(errors.head(0))["mape"] == 0.0
+    errors = pl.DataFrame({"single": [1.0, 3.0], "baseline": [0.0, 0.0], "covered": [True, False], "pct": [0.1, 0.3],
+                           "baseline_pct": [0.2, 0.6]})
+    found, empty = tree_model._means(errors), tree_model._means(errors.head(0))
+    assert (found["mape"], found["baseline_mape"]) == pytest.approx((0.2, 0.4)) and empty["mape"] == empty["baseline_mape"] == 0.0
 
 
 def test_a_verification_for_another_interval_cannot_publish():
     for stale in ({**VERIFIED, "interval_level": 0.8}, {**VERIFIED, "coverage_band": [0.75, 0.85]},
-                  {k: v for k, v in VERIFIED.items() if k != "interval_level"}):
+                  {k: v for k, v in VERIFIED.items() if k != "interval_level"},
+                  {k: v for k, v in VERIFIED.items() if k != "schema_version"}, {**VERIFIED, "schema_version": 2}):
         with pytest.raises(ValueError):
             tree_model._require_passed(stale)
     tree_model._require_passed(VERIFIED)
@@ -373,9 +399,10 @@ def test_a_model_with_95_percent_intervals_has_its_own_schema(tmp_path, monkeypa
         path.write_text(json.dumps(found), encoding="utf-8")
         return path
 
-    assert payload["schema_version"] == 2                             # readers before 2026-12-14 refuse it
-    assert hedonic_model.load_hedonic(stored()) is not None and hedonic_model.load_hedonic(stored(schema_version=1)) is not None
-    assert hedonic_model.load_hedonic(stored(schema_version=3)) is None
+    assert payload["schema_version"] == 3                             # readers that know no floors refuse it
+    for version in (1, 2, 3):                                         # the champions before it can still be served
+        assert hedonic_model.load_hedonic(stored(schema_version=version)) is not None
+    assert hedonic_model.load_hedonic(stored(schema_version=4)) is None
     assert hedonic_model.load_hedonic(stored(kind="hedonic_ridge")) is None   # a Ridge file stays on schema 1
 
 

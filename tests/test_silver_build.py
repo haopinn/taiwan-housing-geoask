@@ -7,13 +7,14 @@ from contextlib import closing
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+import duckdb
 import polars as pl
 import pytest
 
 pytest.importorskip("dbt")
 pytest.importorskip("geopandas")
 
-from app.analysis_query import DealBook  # noqa: E402
+from app.analysis_query import DEAL_SCHEMA, DealBook  # noqa: E402
 from app.silver import load_silver, load_training  # noqa: E402
 from scripts import build_silver  # noqa: E402
 from scripts.build_silver import build, current_build, prune  # noqa: E402
@@ -50,6 +51,9 @@ ZONED = {"都市土地使用分區": "住", "非都市土地使用分區": "", "
 B_ZONES = {"21": {**ZONED, "都市土地使用分區": "都市：其他:第參種商業區(原屬第參種住宅區)。"},
            "22": {"都市土地使用分區": "", "非都市土地使用分區": "鄉村區", "非都市土地使用編定": "乙種建築用地"},
            "23": {"都市土地使用分區": " \u3000", "非都市土地使用分區": "", "非都市土地使用編定": ""}}
+# Release B also carries the floor columns; the sales of release A do not.
+B_FLOORS = {"21": {"移轉層次": "八層，陽台", "總樓層數": "十五層"}, "22": {"移轉層次": "二十層", "總樓層數": "十五層"},
+            "23": {"移轉層次": "地下一層", "總樓層數": "12"}}
 
 
 PARKING = {"交易標的": "房地(土地+建物)+車位", "總價元": "12000000", "建物移轉總面積平方公尺": "100",
@@ -73,22 +77,24 @@ SALES = {
           sale("17", ""),
           sale("18", "0018"),
           sale("19", "0019", **{"建物現況格局-房": "", "建築完成年月": ""})],
-    "B": [sale("1", "0001", **PARKING, **ZONED),
+    "B": [sale("1", "0001", **PARKING, **ZONED, 移轉層次="四層", 總樓層數="十層"),
           sale("2", "0002", 備註="\u3000親友間交易"),
           sale("3", "0003", 總價元="10500000"),
           sale("4", "0004", 解約情形="113年5月解約"),
           sale("20", "0020", 總價元="20000000", 備註="債務抵償"),
-          *(sale(str(i), f"00{i}", 鄉鎮市區="中正區", 土地位置建物門牌=f"臺北市中正區仁愛路一段{i}號", **B_ZONES[str(i)])
+          *(sale(str(i), f"00{i}", 鄉鎮市區="中正區", 土地位置建物門牌=f"臺北市中正區仁愛路一段{i}號", **B_ZONES[str(i)],
+                 **B_FLOORS[str(i)])
             for i in (21, 22, 23))],
     "C": [sale("9", "0009"),
           sale("18", "0018", 備註="特殊關係")],                                           # flags 0018 though C is future
 }
 PRESALES = {"A": [{k: v for k, v in sale("p1", "P001", 建築完成年月="", 鄉鎮市區="中正區",
-                                          土地位置建物門牌="臺北市中正區仁愛路一段99號").items() if k != "建築完成年月"},
+                                          土地位置建物門牌="臺北市中正區仁愛路一段99號", 移轉層次="三層",
+                                          總樓層數="十層").items() if k != "建築完成年月"},
                   {k: v for k, v in sale("p2", "P002", 總價元="100000").items() if k != "建築完成年月"}]}
-RENTS = {"A": [lease("c1", "L001"), lease("c2", "L002", 出租型態="分租套房"),
+RENTS = {"A": [lease("c1", "L001", 租賃層次="五層", 總樓層數="7"), lease("c2", "L002", 出租型態="分租套房"),
                lease("c3", "L003", 租賃住宅服務="社會住宅包租代管"), lease("c5", "L005", 總額元="168000")],
-         "B": [lease("c1", "L001")]}
+         "B": [lease("c1", "L001", 租賃層次="六層", 總樓層數="7")]}         # respelled later: still the same lease
 # An old lease file: no lease type, though it has zoning. The zoning columns must not make it a verified lease.
 OLD_RENTS = {"B": [{k: v for k, v in lease("c4", "L004", **ZONED).items() if k not in ("出租型態", "租賃住宅服務")}]}
 
@@ -284,6 +290,54 @@ def test_deals_carry_the_zoning_of_the_release_row_that_won(built):
     assert zones["0001"] == (None, None, None, None)
     assert zones["L004"] == ("住", None, None, "residential") and zones["L001"][3] is None and zones["P001"][3] is None
     assert "L004" not in set(mart(training, "fct_deals")["record_id"])   # zoning does not verify a lease
+
+
+def test_deals_carry_the_floors_of_the_release_row_that_won(built):
+    _, _, app, training, *_ = built
+    for build_dir in (app, training):
+        deals = mart(build_dir, "fct_deals")
+        assert deals.schema["floor"] == deals.schema["total_floors"] == pl.Int64
+        floors = {record: (floor, total) for record, floor, total in
+                  deals.select("record_id", "floor", "total_floors").iter_rows()}
+        assert floors["0021"] == (8, 15) and floors["0023"] == (-1, 12) and floors["P001"] == (3, 10)
+        assert floors["0022"] == (None, 15)              # above the roof: the floor is a typing error, the total is kept
+        assert floors["0001"] == (None, None)            # release A won, and it has no floor columns
+        assert floors["L001"] == (5, 7)                  # the later spelling is no conflict and does not replace the first
+        assert floors["0006"] == (None, None)
+    uncleaned = mart(training, "fct_deals_uncleaned")
+    assert uncleaned.filter(pl.col("record_id") == "0021").select("floor", "total_floors").row(0) == (8, 15)
+
+
+def test_only_training_reads_the_floors(built):
+    _, _, app, training, *_ = built
+    assert load_silver(app).book.deals.columns == list(DEAL_SCHEMA)          # the served book stays as small as it was
+    book, uncleaned, _points = load_training(training)
+    for deals in (book.deals, uncleaned.deals):
+        assert deals.columns == [*DEAL_SCHEMA, "floor", "total_floors"]
+        assert deals.schema["floor"] == deals.schema["total_floors"] == pl.Int64
+        assert deals["floor"].drop_nulls().len() > 0
+
+
+def test_the_build_checks_the_floors(built):
+    _, _, app, *_ = built
+    log = (app / "dbt-build.log").read_text()
+    assert "PASS silver_floor_is_within_total" in log and "PASS silver_floors_are_mostly_filled" in log
+
+
+@pytest.mark.parametrize(("rows", "filled", "fails"), [(2000, 0.90, True), (2000, 0.97, False), (20, 0.0, False)])
+def test_the_filled_floor_check_fires_when_a_real_build_loses_the_column(rows, filled, fails):
+    """A raw column renamed in the newest release would arrive as NULL; the check stops the build even though the older
+    years are full, and leaves the tiny fixture alone."""
+    path = Path(__file__).resolve().parents[1] / "dbt/tests/silver_floors_are_mostly_filled.sql"
+    sql = path.read_text(encoding="utf-8").replace("{{ ref('fct_deals') }}", "deals")
+    full = 100_000
+    floors = [i < rows * filled for i in range(rows)] + [True] * full
+    deals = pl.DataFrame({"kind": ["resale"] * (rows + full), "trade_date": [date(2026, 3, 1)] * rows + [date(2024, 3, 1)] * full,
+                          "floor": [3 if has else None for has in floors], "total_floors": [9 if has else None for has in floors]},
+                         schema={"kind": pl.String, "trade_date": pl.Date, "floor": pl.Int64, "total_floors": pl.Int64})
+    with closing(duckdb.connect()) as con:
+        con.register("deals", deals)
+        assert bool(con.execute(sql).fetchall()) is fails
 
 
 def test_release_dq_summary_counts_zoned_deals(built):

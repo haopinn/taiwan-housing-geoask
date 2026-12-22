@@ -1,5 +1,7 @@
 """Gradient-boosted trees on log price per ping for resales, presale contracts and rents, one model for all kinds.
 
+A deal's floor is an optional input: the model also prices a home whose floor is not given. The model online until
+2026-12-21 (no floors, smaller trees) is refitted with fit(..., online=True) as the baseline.
 scikit-learn trains offline; predict_log needs only numpy and polars and walks the exported JSON trees.
 Evaluation (CLI): python -m scripts.tree_model verify --output NEW.json
 Publishing (CLI): python -m scripts.tree_model publish --verification FILE --output NEW_MODEL.json
@@ -24,8 +26,9 @@ from scripts.pin_valuation_data import PRICE_RANGE, _archive_index, raw_archives
 from scripts.hedonic_model import _ridge_fit
 
 KINDS = ("resale", "presale", "rent")
-TREES = 800
-ONLINE_TREES = 400  # the model online today, refitted on uncleaned deals for the baseline
+TREES, LEAVES, MIN_LEAF = 400, 255, 20
+ONLINE_TREES, ONLINE_LEAVES, ONLINE_MIN_LEAF = 800, 31, 40  # the model online until 2026-12-21, refitted as the baseline
+FLOOR_HIDDEN = 0.3  # share of training rows whose floor is hidden, because a user may not name one
 PRIOR_WEIGHT = 20  # pseudo-rows at zero in the town levels
 FENCE = 3.0  # a price this many times off its group's median is a typing error
 MIN_GROUP = 5
@@ -48,10 +51,12 @@ SEASON = re.compile(r"season=(\d+)S([1-4])")  # ROC year and quarter, e.g. seaso
 QUARTER_END = {1: (3, 31), 2: (6, 30), 3: (9, 30), 4: (12, 31)}
 COVERAGE_OFF = "95% 區間覆蓋率不在 92–98%"
 UNSEEN_OFF = "2026 年起的 95% 區間覆蓋率不在 92–98%"
-def train(X: np.ndarray, y: np.ndarray, trees: int):
+def train(X: np.ndarray, y: np.ndarray, trees: int, leaves: int | None = None, min_leaf: int | None = None):
     from sklearn.ensemble import HistGradientBoostingRegressor
 
-    model = HistGradientBoostingRegressor(max_iter=trees, learning_rate=0.08, min_samples_leaf=40,
+    model = HistGradientBoostingRegressor(max_iter=trees, learning_rate=0.08,
+                                          max_leaf_nodes=LEAVES if leaves is None else leaves,
+                                          min_samples_leaf=MIN_LEAF if min_leaf is None else min_leaf,
                                           early_stopping=False, random_state=0)
     return model.fit(X, y)
 
@@ -103,7 +108,7 @@ def _floats(series: pl.Series) -> np.ndarray:
     return series.cast(pl.Float64).fill_null(math.nan).to_numpy()
 
 
-def _matrix(frame: pl.DataFrame, towns: dict, own: dict) -> np.ndarray:
+def _matrix(frame: pl.DataFrame, towns: dict, own: dict, floors: bool = False) -> np.ndarray:
     trade, building, kind, keys = frame["trade_date"], frame["building_type"].to_list(), frame["kind"].to_list(), _key(frame)
     return np.column_stack([
         np.log(frame["area_ping"].cast(pl.Float64).to_numpy()),
@@ -118,7 +123,7 @@ def _matrix(frame: pl.DataFrame, towns: dict, own: dict) -> np.ndarray:
         np.array([k == "presale" for k in kind], dtype=float),
         np.array([k == "rent" for k in kind], dtype=float),
         np.array([own[d].get(k, math.nan) for d, k in zip(kind, keys)], dtype=float),
-    ])
+    ] + ([_floats(frame["floor"]), _floats(frame["total_floors"])] if floors else []))
 
 
 def _levels(part: pl.DataFrame) -> dict:
@@ -128,8 +133,10 @@ def _levels(part: pl.DataFrame) -> dict:
     return {str(key): float(total / (n + PRIOR_WEIGHT)) for key, total, n in zip(keys, sums, np.bincount(town))}
 
 
-def fit(frame: pl.DataFrame, *, trees: int | None = None) -> dict:
-    trees = TREES if trees is None else trees
+def fit(frame: pl.DataFrame, *, trees: int | None = None, online: bool = False) -> dict:
+    """The served model; with online=True the baseline: the model online until 2026-12-21, without floors."""
+    trees_default, leaves, min_leaf = (ONLINE_TREES, ONLINE_LEAVES, ONLINE_MIN_LEAF) if online else (TREES, LEAVES, MIN_LEAF)
+    trees = trees_default if trees is None else trees
     usable = frame.filter(pl.col("price_wan_ping").is_not_null() & (pl.col("price_wan_ping") > 0)
                           & pl.col("area_ping").is_not_null() & (pl.col("area_ping") > 0)
                           & pl.col("rooms").is_not_null() & pl.col("trade_date").is_not_null()
@@ -144,8 +151,13 @@ def fit(frame: pl.DataFrame, *, trees: int | None = None) -> dict:
         z=pl.Series(log_price - center))
     towns = _levels(data.filter(pl.col("kind") == "resale"))
     own = {k: _levels(data.filter(pl.col("kind") == k)) for k in sorted(means)}
-    estimator = train(_matrix(usable, towns, own), data["z"].to_numpy(), trees)
-    return {"kinds": dict(sorted(means.items())), "towns": towns, "own": own, **export(estimator)}
+    X = _matrix(usable, towns, own, floors=not online)
+    if not online:
+        hidden = np.random.default_rng(0).random(len(X)) < FLOOR_HIDDEN  # a user may not name a floor
+        X[hidden, 12:] = math.nan  # both floor columns
+    estimator = train(X, data["z"].to_numpy(), trees, leaves, min_leaf)
+    model = {"kinds": dict(sorted(means.items())), "towns": towns, "own": own, **export(estimator)}
+    return model if online else {**model, "floors": True}
 
 
 def _known(rows: pl.DataFrame, model: dict) -> pl.DataFrame:
@@ -157,6 +169,11 @@ def _known(rows: pl.DataFrame, model: dict) -> pl.DataFrame:
     usable = (pl.col("rooms").is_not_null() & pl.col("area_ping").is_not_null() & (pl.col("area_ping") > 0)
               & pl.col("trade_date").is_not_null() & pl.col("building_type").is_in(list(BUILDING_TYPES)))
     return rows.filter(known & usable)
+
+
+def _bare(rows: pl.DataFrame) -> pl.DataFrame:
+    """The same rows as if the user named no floor."""
+    return rows.with_columns(floor=pl.lit(None, pl.Int64), total_floors=pl.lit(None, pl.Int64))
 
 
 def predict_log(model: dict, frame: pl.DataFrame) -> np.ndarray:
@@ -175,7 +192,7 @@ def predict_log(model: dict, frame: pl.DataFrame) -> np.ndarray:
     # Polars orders NaN above every number, so NaN <= 0 is False: check it on its own.
     if area.null_count() or area.is_nan().any() or (area.drop_nulls() <= 0).any():
         raise ValueError("area must be positive")
-    base = _matrix(frame, model["towns"], model["own"])
+    base = _matrix(frame, model["towns"], model["own"], model.get("floors", False))
     return evaluate_trees(model, base) + np.array([model["kinds"][kind] for kind in kinds])
 
 
@@ -242,15 +259,6 @@ def fence(rows: pl.DataFrame, reference: pl.DataFrame) -> pl.DataFrame:
     return judged.filter(median.is_null() | inside).select(rows.columns)
 
 
-def _typical(rows: pl.DataFrame, reference: pl.DataFrame) -> np.ndarray:
-    """Median of the reference: same kind, county, town and type, else same kind, county and type, else same kind."""
-    levels = [GROUP, ["kind", "county", "building_type"], ["kind"]]
-    out = rows
-    for i, keys in enumerate(levels):
-        out = out.join(_medians(reference, keys).rename({"median": f"m{i}"}), on=keys, how="left", maintain_order="left")
-    return out.select(pl.coalesce([f"m{i}" for i in range(len(levels))])).to_series().to_numpy()
-
-
 def block_folds(train: pl.DataFrame, test: pl.DataFrame):
     """Yield (training, held-out) for each 2 km square fold; a square never sits on both sides."""
     train_fold, test_fold = _fold(train), _fold(test)
@@ -277,18 +285,19 @@ def half_widths(residuals, counties) -> dict:
     return {"default": float(np.quantile(absolute, QUANTILE)), "counties": per_county}
 
 
-def _halves(frame: pl.DataFrame, origin: date) -> dict:
-    """Interval half-widths per kind, from a calibrator that stopped learning before the deals it is scored on."""
+def _halves(frame: pl.DataFrame, origin: date) -> tuple[dict, dict]:
+    """Interval half-widths per kind, (floor given, floor not given), from one calibrator that stopped learning before the deals it is scored on."""
     fit_rows, calibration = calibration_split(frame, origin)
     known_fit = fence(fit_rows, fit_rows)
     calibrator = fit(known_fit)
     calibration = _known(fence(calibration, known_fit), calibrator)
-    out = {}
+    known, unknown = {}, {}
     for kind in KINDS:
         rows = calibration.filter(pl.col("kind") == kind)
-        residual = np.log(rows["price_wan_ping"].to_numpy()) - predict_log(calibrator, rows)
-        out[kind] = half_widths(residual, rows["county"].to_list())
-    return out
+        counties, log_price = rows["county"].to_list(), np.log(rows["price_wan_ping"].to_numpy())
+        known[kind] = half_widths(log_price - predict_log(calibrator, rows), counties)
+        unknown[kind] = half_widths(log_price - predict_log(calibrator, _bare(rows)), counties)
+    return known, unknown
 
 
 def _width(half: dict, county: str) -> float:
@@ -308,41 +317,46 @@ def paired_interval(diff, towns) -> tuple[float, float]:
 
 
 def verdict(kinds: dict) -> dict:
-    """Reasons, in Traditional Chinese, why each kind fails. An empty list means it may go live."""
+    """Reasons, in Traditional Chinese, why each kind fails, on MAPE against the online model. An empty list means it may go live."""
     found = {}
     for kind, row in kinds.items():
-        checks = [(row["n"] >= MIN_TEST, f"測試樣本少於 {MIN_TEST} 筆"), (COVERAGE_BAND[0] <= row["coverage"] <= COVERAGE_BAND[1], COVERAGE_OFF),
-                  (COVERAGE_BAND[0] <= row["unseen"]["coverage"] <= COVERAGE_BAND[1], UNSEEN_OFF)]
+        bare = row["no_floor"]
+        checks = [(row["n"] >= MIN_TEST, f"測試樣本少於 {MIN_TEST} 筆"),
+                  (COVERAGE_BAND[0] <= row["coverage"] <= COVERAGE_BAND[1], COVERAGE_OFF),
+                  (COVERAGE_BAND[0] <= row["unseen"]["coverage"] <= COVERAGE_BAND[1], UNSEEN_OFF),
+                  (row["mape"] < row["baseline_mape"], "時間留出：誤差未低於線上模型"),
+                  (COVERAGE_BAND[0] <= bare["coverage"] <= COVERAGE_BAND[1], f"沒填樓層：{COVERAGE_OFF}"),
+                  (COVERAGE_BAND[0] <= bare["unseen"]["coverage"] <= COVERAGE_BAND[1], f"沒填樓層：{UNSEEN_OFF}"),
+                  (bare["mape"] <= row["baseline_mape"], "沒填樓層：誤差高於線上模型")]
         if kind == "resale":
-            checks += [(row["single"] <= row["baseline"], "時間留出：誤差高於線上模型"),
-                       (row["spatial"]["single"] <= row["spatial"]["baseline"], "空間區塊留出：誤差高於線上模型"),
-                       (row["spatiotemporal"]["single"] <= row["spatiotemporal"]["baseline"], "時空留出：誤差高於線上模型")]
-        else:
-            checks.append((row["single"] < row["baseline"], "時間留出：誤差未低於中位數基準"))
+            checks += [(row["spatial"]["mape"] < row["spatial"]["baseline_mape"], "空間區塊留出：誤差未低於線上模型"),
+                       (row["spatiotemporal"]["mape"] < row["spatiotemporal"]["baseline_mape"], "時空留出：誤差未低於線上模型")]
         found[kind] = [reason for passed, reason in checks if not passed]
     return found
 
 
-def _scored(rows: pl.DataFrame, single: dict, baseline: np.ndarray, halves: dict, origin: date) -> pl.DataFrame:
-    """Per deal: both absolute errors (rent in 元/坪/月), the single model's percentage error, whether its interval covers the price, and its window's origin."""
+def _scored(rows: pl.DataFrame, single: dict, online: dict, halves: dict, origin: date) -> pl.DataFrame:
+    """Per deal: both absolute errors (rent in 元/坪/月), both percentage errors, whether the single model's interval covers the price, and its window's origin."""
     actual = rows["price_wan_ping"].to_numpy()
     log_single = predict_log(single, rows)
+    estimate, baseline = np.exp(log_single), np.exp(predict_log(online, rows))
     kinds, counties = rows["kind"].to_list(), rows["county"].to_list()
     width = np.array([_width(halves[k], c) for k, c in zip(kinds, counties)], dtype=float)
     scale = np.array([10_000.0 if k == "rent" else 1.0 for k in kinds], dtype=float)
     return rows.select("kind", "county", place=pl.concat_str(["county", "town"]), origin=pl.lit(origin)).with_columns(
-        single=pl.Series(np.abs(actual - np.exp(log_single)) * scale),
+        single=pl.Series(np.abs(actual - estimate) * scale),
         baseline=pl.Series(np.abs(actual - baseline) * scale),
-        pct=pl.Series(np.abs(actual - np.exp(log_single)) / actual),
+        pct=pl.Series(np.abs(actual - estimate) / actual),
+        baseline_pct=pl.Series(np.abs(actual - baseline) / actual),
         covered=pl.Series(np.abs(np.log(actual) - log_single) <= width))
 
 
 def _means(part: pl.DataFrame) -> dict:
     if part.height == 0:
-        return {"n": 0, "single": 0.0, "baseline": 0.0, "p95": 0.0, "coverage": 0.0, "mape": 0.0}
+        return {"n": 0, "single": 0.0, "baseline": 0.0, "p95": 0.0, "coverage": 0.0, "mape": 0.0, "baseline_mape": 0.0}
     return {"n": part.height, "single": float(part["single"].mean()), "baseline": float(part["baseline"].mean()),
             "p95": _p95(part["single"].to_numpy()), "coverage": float(part["covered"].mean()),
-            "mape": float(part["pct"].mean())}
+            "mape": float(part["pct"].mean()), "baseline_mape": float(part["baseline_pct"].mean())}
 
 
 def _p95(errors: np.ndarray) -> float:
@@ -358,26 +372,31 @@ def _counties(part: pl.DataFrame) -> list[dict]:
     return out
 
 
-def _held_out_squares(pool: pl.DataFrame, uncleaned_pool: pl.DataFrame, test: pl.DataFrame) -> dict:
-    """Held-out 2 km squares: the fenced single model and the online model, each trained without the square."""
-    singles, baselines, percents = [], [], []
-    for (train, held), (plain, _) in zip(block_folds(pool, test), block_folds(uncleaned_pool, test)):
-        if train.height == 0 or plain.height == 0:
+def _held_out_squares(pool: pl.DataFrame, test: pl.DataFrame) -> dict:
+    """Held-out 2 km squares: the fenced single model and the online model, each trained without the square; homes
+    scored again with their floors hidden."""
+    actuals, single_errors, base_errors, bare_errors = [], [], [], []
+    for train, held in block_folds(pool, test):
+        if train.height == 0:
             continue
-        single = fit(fence(train, train))
-        online = fit(plain, trees=ONLINE_TREES)
+        clean = fence(train, train)
+        single, online = fit(clean), fit(clean, online=True)
         held = _known(_known(held, single), online)
         if held.height == 0:
             continue
         actual = held["price_wan_ping"].to_numpy()
-        singles.append(np.abs(actual - np.exp(predict_log(single, held))))
-        percents.append(singles[-1] / actual)
-        baselines.append(np.abs(actual - np.exp(predict_log(online, held))))
-    if not singles:
-        return {"n": 0, "single": 0.0, "baseline": 0.0, "mape": 0.0}
-    single_errors, base_errors = np.concatenate(singles), np.concatenate(baselines)
-    return {"n": int(single_errors.size), "single": float(single_errors.mean()), "baseline": float(base_errors.mean()),
-            "p95": _p95(single_errors), "mape": float(np.concatenate(percents).mean())}
+        actuals.append(actual)
+        single_errors.append(np.abs(actual - np.exp(predict_log(single, held))))
+        base_errors.append(np.abs(actual - np.exp(predict_log(online, held))))
+        bare_errors.append(np.abs(actual - np.exp(predict_log(single, _bare(held)))))
+    if not actuals:
+        return {"n": 0, "single": 0.0, "baseline": 0.0, "p95": 0.0, "mape": 0.0, "baseline_mape": 0.0,
+                "no_floor": {"single": 0.0, "mape": 0.0}}
+    actual, single_e, base_e, bare_e = (np.concatenate(x) for x in (actuals, single_errors, base_errors, bare_errors))
+    return {"n": int(actual.size), "single": float(single_e.mean()), "baseline": float(base_e.mean()),
+            "p95": _p95(single_e), "mape": float((single_e / actual).mean()),
+            "baseline_mape": float((base_e / actual).mean()),
+            "no_floor": {"single": float(bare_e.mean()), "mape": float((bare_e / actual).mean())}}
 
 
 def _attributes_only(fit_rows: pl.DataFrame, test: pl.DataFrame) -> np.ndarray:
@@ -397,60 +416,58 @@ def _attributes_only(fit_rows: pl.DataFrame, test: pl.DataFrame) -> np.ndarray:
 
 
 def verify(frame: pl.DataFrame, uncleaned: pl.DataFrame) -> dict:
-    """Every kind against its baseline on every window, pooled, with the verdict. Nothing is published here."""
-    parts, plain_parts, attribute_errors = [], [], []
+    """Every kind against the model online until 2026-12-21 on every window, pooled, with the verdict. Nothing is published here."""
+    parts, bare_parts, plain_parts, attribute_errors = [], [], [], []
     spatial = spatiotemporal = None
     last = min(2, len(WINDOWS) - 1)  # the third window tests the squares, or the last one when there are fewer
     for index, (origin, end) in enumerate(WINDOWS):
         cut = origin - timedelta(days=CAL_DAYS)
         fit_rows, test = split(frame, origin, end)
         clean = fence(fit_rows, fit_rows)
-        single = fit(clean)
-        halves = _halves(frame, origin)
-        test = _known(fence(test, clean), single)
-        resale_clean = test.filter(pl.col("kind") == "resale")
-        online = fit(uncleaned.filter(pl.col("available_on") <= cut), trees=ONLINE_TREES)
-        resale = _known(resale_clean, online)
-        other = test.filter(pl.col("kind") != "resale")
-        parts.append(_scored(resale, single, np.exp(predict_log(online, resale)), halves, origin))
-        attribute_errors.append(_attributes_only(clean, resale))
-        parts.append(_scored(other, single, _typical(other, clean), halves, origin))
+        single, online = fit(clean), fit(clean, online=True)
+        known, unknown = _halves(frame, origin)
+        tested = _known(fence(test, clean), single)
+        resale_clean = tested.filter(pl.col("kind") == "resale")
+        both = _known(tested, online)  # deals both models can price
+        parts.append(_scored(both, single, online, known, origin))
+        bare_parts.append(_scored(_bare(both), single, online, unknown, origin))
+        attribute_errors.append(_attributes_only(clean, both.filter(pl.col("kind") == "resale")))
         served = _known(_known(split(uncleaned, origin, end)[1].filter(pl.col("kind") == "resale"), single), online)
-        plain_parts.append(_scored(served, single, np.exp(predict_log(online, served)), halves, origin))
+        plain_parts.append(_scored(served, single, online, known, origin))
         if index == last:
             located = frame.filter(pl.col("x").is_not_null())
-            located_plain = uncleaned.filter(pl.col("x").is_not_null())
-            spatial = _held_out_squares(located.filter(pl.col("trade_date") <= end),
-                                        located_plain.filter(pl.col("trade_date") <= end), resale_clean)
-            spatiotemporal = _held_out_squares(located.filter(pl.col("available_on") <= cut),
-                                               located_plain.filter(pl.col("available_on") <= cut), resale_clean)
-    scored = pl.concat(parts)
-    unseen = scored.filter(pl.col("origin") >= UNSEEN_FROM)
+            spatial = _held_out_squares(located.filter(pl.col("trade_date") <= end), resale_clean)
+            spatiotemporal = _held_out_squares(located.filter(pl.col("available_on") <= cut), resale_clean)
+    scored, bare = pl.concat(parts), pl.concat(bare_parts)
     kinds = {}
     for kind in KINDS:
-        part = scored.filter(pl.col("kind") == kind)
+        part, bare_part = scored.filter(pl.col("kind") == kind), bare.filter(pl.col("kind") == kind)
         kinds[kind] = {**_means(part), "counties": _counties(part),
-                       "unseen": _means(unseen.filter(pl.col("kind") == kind))}
+                       "unseen": _means(part.filter(pl.col("origin") >= UNSEEN_FROM)),
+                       "no_floor": {**_means(bare_part), "counties": _counties(bare_part),
+                                    "unseen": _means(bare_part.filter(pl.col("origin") >= UNSEEN_FROM))}}
     homes = scored.filter(pl.col("kind") == "resale")
     kinds["resale"]["interval"] = (list(paired_interval((homes["single"] - homes["baseline"]).to_numpy(),
                                                         homes["place"].to_numpy()))
                                    if homes.height else [0.0, 0.0])
     plain = _means(pl.concat(plain_parts))
-    kinds["resale"]["uncleaned"] = {k: plain[k] for k in ("n", "single", "baseline", "mape")}
+    kinds["resale"]["uncleaned"] = {k: plain[k] for k in ("n", "single", "baseline", "mape", "baseline_mape")}
     kinds["resale"]["spatial"], kinds["resale"]["spatiotemporal"] = spatial, spatiotemporal
     pooled = np.concatenate(attribute_errors)
     kinds["resale"]["attributes_only"] = {"n": int(pooled.size), "mape": float(pooled.mean()) if pooled.size else 0.0}
     failures = verdict(kinds)
     passed = not failures["resale"]
-    return {"kinds": kinds, "failures": failures, "open": [k for k in KINDS if not failures[k]] if passed else [],
+    return {"schema_version": hedonic_model.TREE_SCHEMA_VERSION, "kinds": kinds, "failures": failures,
+            "open": [k for k in KINDS if not failures[k]] if passed else [],
             "passed": passed, "interval_level": QUANTILE, "coverage_band": list(COVERAGE_BAND)}
 
 
 def _require_passed(verification) -> None:
     if not isinstance(verification, dict) or verification.get("passed") is not True:
         raise ValueError("verification did not pass; nothing is published")
-    if verification.get("interval_level") != QUANTILE or verification.get("coverage_band") != list(COVERAGE_BAND):
-        raise ValueError("verification was run for another interval level or band; nothing is published")
+    if (verification.get("schema_version") != hedonic_model.TREE_SCHEMA_VERSION
+            or verification.get("interval_level") != QUANTILE or verification.get("coverage_band") != list(COVERAGE_BAND)):
+        raise ValueError("verification was run for another schema, interval level or band; nothing is published")
 
 
 def publish(frame: pl.DataFrame, verification: dict, as_of: date) -> dict:
@@ -459,24 +476,32 @@ def publish(frame: pl.DataFrame, verification: dict, as_of: date) -> dict:
     public = frame.filter(pl.col("available_on") <= as_of)
     clean = fence(public, public)
     model = fit(clean)
-    halves = _halves(frame, as_of)
+    known, unknown = _halves(frame, as_of)
     homes = clean.filter((pl.col("kind") == "resale") & pl.col("age_years").is_not_null())
     if homes.height > 50_000:  # the bootstrap is slow
         homes = homes.sample(50_000, seed=0)
+
+    def without_floor(row: dict) -> dict:
+        bare = row["no_floor"]
+        return {"mae": bare["single"], "p95": bare["p95"], "coverage": bare["coverage"], "mape": bare["mape"],
+                "counties": {c["county"]: c["single"] for c in bare["counties"] if not c["thin"]}}
+
     metrics = {kind: {"mae": row["single"], "baseline_mae": row["baseline"], "p95": row["p95"], "n_test": row["n"],
-                      "coverage": row["coverage"], "counties": {c["county"]: c["single"] for c in row["counties"] if not c["thin"]}}
+                      "coverage": row["coverage"], "mape": row["mape"], "baseline_mape": row["baseline_mape"],
+                      "counties": {c["county"]: c["single"] for c in row["counties"] if not c["thin"]},
+                      "no_floor": without_floor(row)}
                for kind, row in verification["kinds"].items()}
     payload = {"schema_version": hedonic_model.TREE_SCHEMA_VERSION, "kind": hedonic_model.TREE_KIND,
                "status": "experimental", "reason": None, "as_of": as_of.isoformat(), "open": verification["open"],
                "interval_level": QUANTILE,
-               "model": model, "half_width_log": halves, "metrics": metrics,
+               "model": model, "half_width_log": known, "half_width_log_no_floor": unknown, "metrics": metrics,
                "effects": hedonic_model.effects(homes.to_dicts())}
     payload["version"] = hedonic_model._version(payload)
     return payload
 
 
 def load_frames(today: date) -> tuple[pl.DataFrame, pl.DataFrame]:
-    """(frame, uncleaned): every kind as the cleaned evaluation frame, and resales as the online model saw them.
+    """(frame, uncleaned): every kind as the cleaned evaluation frame, and resales as registered, before the fence.
 
     Both come from one training Silver build as of `today`; presale contracts are the app's presale registers.
     """
@@ -502,7 +527,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     new_file = "new JSON file; existing files are not replaced"
-    check = commands.add_parser("verify", help="write the protocol result for every kind against its baseline")
+    check = commands.add_parser("verify", help="write the protocol result for every kind against the online model")
     check.add_argument("--output", type=Path, required=True, help=new_file)
     ship = commands.add_parser("publish", help="write the experimental model after a passed verify")
     ship.add_argument("--verification", type=Path, required=True, help="JSON file written by verify")

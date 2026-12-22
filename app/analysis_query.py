@@ -35,7 +35,7 @@ FRACTIONS = [round(i / 50, 2) for i in range(51)]  # 0.0, 0.02, ..., 1.0
 KIND_ANALYSES = {"rent": ("summary", "estimate", "chart"), "presale": ("estimate", "chart"), "rent_reported": ("chart",)}  # resale offers every analysis
 TREE_SCHEMA = {"county": pl.String, "town": pl.String, "building_type": pl.String, "kind": pl.String,
                "trade_date": pl.Date, "area_ping": pl.Float64, "rooms": pl.Int64, "age_years": pl.Float64,
-               "x": pl.Float64, "y": pl.Float64}
+               "x": pl.Float64, "y": pl.Float64, "floor": pl.Int64, "total_floors": pl.Int64}
 
 DEAL_SCHEMA = {
     "deal_id": pl.Int64, "county": pl.String, "town": pl.String, "building_type": pl.String,
@@ -457,14 +457,23 @@ def _new_build(con, base, query, scopes, chart_scope, extra, model) -> tuple[dic
     return chart, [entry]
 
 
-def _used(model: dict, county: str, kind: str) -> dict:
+def _reads_floors(model: dict) -> bool:
+    return model["model"].get("floors") is True
+
+
+def _used(model: dict, county: str, kind: str, known: bool = True) -> dict:
     if model.get("kind") != TREE_KIND:
         return {"model_version": f"回歸 {model['version']}（{model['as_of']}）", "model_metrics": model["metrics"]}
     metrics = dict(model["metrics"][kind])
+    no_floor = metrics.pop("no_floor", None)
+    floors = _reads_floors(model)
+    if floors and not known:  # the error of the model that was not told the floor
+        metrics = dict(no_floor)
     counties = metrics["counties"]
     if county in counties:
         metrics["mae"] = counties[county]
     metrics["thin"] = county not in counties
+    metrics["floors"] = floors
     return {"model_version": f"單一模型 {model['version']}（{model['as_of']}）", "model_metrics": metrics}
 
 
@@ -478,20 +487,23 @@ def _age_effect(model: dict | None, base: dict) -> dict | None:
     return None
 
 
-def _tree_log(model: dict, base: dict, area: float, rooms: int, kind: str, age: float | None) -> float:
+def _tree_log(model: dict, base: dict, area: float, rooms: int, kind: str, age: float | None,
+              floor: int | None, total_floors: int | None) -> float:
     """Log price from the single tree. Presale training data has no coordinates or age, so those stay null."""
     presale = kind == "presale"
     frame = pl.DataFrame({
         "county": [base["county"]], "town": [base["town"]], "building_type": [base["types"][0]], "kind": [kind],
         "trade_date": [date.fromisoformat(base["end"])], "area_ping": [float(area)], "rooms": [rooms],
         "age_years": [None if presale else age], "x": [None if presale else base["px"]],
-        "y": [None if presale else base["py"]]}, schema=TREE_SCHEMA)
+        "y": [None if presale else base["py"]], "floor": [floor], "total_floors": [total_floors]}, schema=TREE_SCHEMA)
     return float(predict_tree_log(model["model"], frame)[0])
 
 
 def _estimate(con, base, query, scopes, chart_scope, extra, model) -> tuple[dict, list[dict]]:
     kind = base["kind"]
     area, age = query["area_ping"], query["age_years"]
+    floor, total_floors = query["floor"], query["total_floors"]
+    known = floor is not None and total_floors is not None
     extra["estimate"] = None
     extra["comparables"] = None
     entries = []
@@ -510,7 +522,7 @@ def _estimate(con, base, query, scopes, chart_scope, extra, model) -> tuple[dict
         return {"kind": "none"}, entries
     try:
         if tree:
-            log_price = _tree_log(model, base, area, query["rooms"], kind, age)
+            log_price = _tree_log(model, base, area, query["rooms"], kind, age, floor, total_floors)
         else:
             log_price = predict_log(model["model"], {
                 "county": base["county"], "town": base["town"], "building_type": base["types"][0],
@@ -519,7 +531,8 @@ def _estimate(con, base, query, scopes, chart_scope, extra, model) -> tuple[dict
     except ValueError:
         return {"kind": "none"}, entries
     if tree:
-        width = model["half_width_log"][kind]
+        widths = model["half_width_log_no_floor"] if _reads_floors(model) and not known else model["half_width_log"]
+        width = widths[kind]
         half = width["counties"].get(base["county"], width["default"])
     else:
         half = model["half_width_log"]
@@ -534,7 +547,7 @@ def _estimate(con, base, query, scopes, chart_scope, extra, model) -> tuple[dict
     yield_pct = None
     if kind == "rent":
         try:
-            resale_log = _tree_log(model, base, area, query["rooms"], "resale", age)
+            resale_log = _tree_log(model, base, area, query["rooms"], "resale", age, floor, total_floors)
             yield_pct = round(math.exp(log_price) * 12 / math.exp(resale_log) * 100, 1)
         except ValueError:
             yield_pct = None
@@ -543,7 +556,7 @@ def _estimate(con, base, query, scopes, chart_scope, extra, model) -> tuple[dict
         "total": amount(price * area), "total_low": amount(low * area), "total_high": amount(high * area),
         "level": model.get("interval_level", ESTIMATE_LEVEL), "yield_pct": yield_pct,
     }
-    extra.update(_used(model, base["county"], kind))
+    extra.update(_used(model, base["county"], kind, known))
     if kind != "resale":
         return {"kind": "none"}, entries
     title = "各變數對單價的影響（全臺回歸，其他條件相同）" if tree else "各變數對單價的影響（其他條件相同）"

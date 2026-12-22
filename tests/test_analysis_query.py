@@ -59,7 +59,7 @@ def points(rows=POINTS):
 
 def query(**changes):
     return {"analysis": "summary", "months": 12, "building_types": ALL, "radius_m": 1000, "budget_wan": None,
-            "area_ping": None, "age_years": None, "rooms": None, **changes}
+            "area_ping": None, "age_years": None, "rooms": None, "floor": None, "total_floors": None, **changes}
 
 
 def run(**changes):

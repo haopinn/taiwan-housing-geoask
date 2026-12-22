@@ -32,6 +32,17 @@ def store(tmp_path, monkeypatch):
     return data
 
 
+def test_the_served_process_never_writes_beside_the_registry():
+    """The public sandbox mounts data/mlflow read-only; only data/p0b is writable there."""
+    assert registry.MONITOR_DB == registry.ROOT / "data" / "p0b" / "valuation_monitor.db"
+    assert registry.DATA == registry.ROOT / "data" / "mlflow" and registry.DATA not in registry.MONITOR_DB.parents
+
+
+def test_mlflow_sends_no_telemetry():
+    import os
+    assert os.environ["MLFLOW_DISABLE_TELEMETRY"] == "true"
+
+
 def model_file(tmp_path, name="single.json", **changes):
     """A published hedonic payload that load_hedonic accepts, saved as the served JSON file."""
     payload = {**RIDGE, "schema_version": hedonic_model.SCHEMA_VERSION, "kind": hedonic_model.KIND, **changes}

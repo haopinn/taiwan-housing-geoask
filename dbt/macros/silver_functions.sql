@@ -55,4 +55,24 @@ CREATE OR REPLACE MACRO lvr_zone_group(urban, rural) AS CASE
     WHEN zone_class(py_text(zone_outside(zone_free_text(urban)))) <> 'other'
         THEN zone_class(py_text(zone_outside(zone_free_text(urban))))
     ELSE zone_class(py_text(zone_without_former(zone_free_text(urban)))) END;
+-- One floor token's value: digits, one Chinese numeral, or X十Y with at most one digit on each side; NULL otherwise.
+CREATE OR REPLACE MACRO lvr_token_value(s) AS CASE
+    WHEN regexp_full_match(s, '[0-9]+') THEN TRY_CAST(s AS BIGINT)
+    WHEN regexp_full_match(s, '[零一二三四五六七八九十]') THEN CAST(strpos('零一二三四五六七八九十', s) - 1 AS BIGINT)
+    WHEN regexp_full_match(s, '[零一二三四五六七八九]?十[零一二三四五六七八九]?') THEN CAST(
+        10 * CASE WHEN split_part(s, '十', 1) = '' THEN 1 ELSE strpos('零一二三四五六七八九', split_part(s, '十', 1)) - 1 END
+        + CASE WHEN split_part(s, '十', 2) = '' THEN 0 ELSE strpos('零一二三四五六七八九', split_part(s, '十', 2)) - 1 END
+        AS BIGINT) END;
+-- The positive values of the floor tokens; a token directly after 地下 is a basement and is left out.
+CREATE OR REPLACE MACRO lvr_floor_values(t) AS list_filter(list_transform(regexp_extract_all(
+    regexp_replace(py_digits(py_text(t)), '地下([0-9]+|[零一二三四五六七八九十]+)', '地下', 'g'),
+    '[0-9]+|[零一二三四五六七八九十]+'), lambda x: lvr_token_value(x)), lambda v: v > 0);
+-- The lowest above-ground floor; -1 for a basement only; NULL when the text names no floor.
+CREATE OR REPLACE MACRO lvr_floor(t) AS coalesce(list_min(lvr_floor_values(t)),
+    CASE WHEN contains(py_digits(py_text(t)), '地下') THEN CAST(-1 AS BIGINT) END);
+-- The number of floors of the building: the whole text is digits, or one Chinese numeral and 層; 0 is NULL.
+CREATE OR REPLACE MACRO lvr_total_floors(t) AS nullif(CASE
+    WHEN regexp_full_match(py_digits(py_text(t)), '[0-9]+') THEN TRY_CAST(py_digits(py_text(t)) AS BIGINT)
+    WHEN regexp_full_match(py_digits(py_text(t)), '[零一二三四五六七八九十]+層') THEN
+        lvr_token_value(regexp_extract(py_digits(py_text(t)), '^([零一二三四五六七八九十]+)層$', 1)) END, 0);
 {% endmacro %}

@@ -5,7 +5,9 @@ import math
 import pytest
 from hypothesis import given, settings, strategies as st
 
-from app.analysis_query import analyze
+import polars as pl
+
+from app.analysis_query import _tree_log, analyze
 from scripts.tree_model import KINDS, fit, predict_log
 from test_analysis_chat import LAT, LON, filters, patch, section, talk
 from test_analysis_query import PLACE, TODAY, X, Y, book, deal, points, query
@@ -16,11 +18,19 @@ from test_tree_model import homes, target
 WIDTH = {"default": math.log(1.25), "counties": {}}
 MODEL = json.loads(json.dumps({
     "kind": "single_tree", "status": "experimental", "version": "fedcba654321", "as_of": "2026-12-10", "open": list(KINDS),
-    "model": fit(homes(9000, mix=KINDS), trees=200), "half_width_log": {k: WIDTH for k in KINDS},
+    "model": fit(homes(9000, mix=KINDS), trees=200, online=True), "half_width_log": {k: WIDTH for k in KINDS},
     "metrics": {"resale": {"mae": 5.9, "baseline_mae": 6.1, "n_test": 18000, "coverage": 0.79, "counties": {"臺北市": 11.04}},
                 "presale": {"mae": 8.06, "baseline_mae": 10.2, "n_test": 40000, "coverage": 0.8, "counties": {"臺北市": 13.52}},
                 "rent": {"mae": 148.6, "baseline_mae": 170.0, "n_test": 3000, "coverage": 0.81, "counties": {"臺北市": 181.4}}},
     "effects": RIDGE["effects"]}))
+# MODEL has no floors, like the champion before 2026-12-21: rolling back to it must keep every answer below as it is.
+UNKNOWN = {"default": math.log(1.5), "counties": {}}
+FLOORED = json.loads(json.dumps({
+    **MODEL, "version": "0123456789ab", "model": fit(homes(9000, mix=KINDS, per_floor=0.03), trees=60),
+    "half_width_log_no_floor": {k: UNKNOWN for k in KINDS},
+    "metrics": {k: {**m, "no_floor": {"mae": m["mae"] + 1, "coverage": 0.94, "counties": {"臺北市": m["counties"]["臺北市"] + 2}}}
+                for k, m in MODEL["metrics"].items()}}))
+AT_8 = {"floor": 8, "total_floors": 12}
 # Leases that look like the wanted home: 25 ping, 20 years, at 800, 900, 1,000, 1,100 and 1,200 a ping.
 LEASES = [{**deal(300 + i, "信義區", "highrise", DEALS[0]["trade_date"], (0.08 + i / 100) * 25, 0.08 + i / 100, 20.0, "rent"),
            "area_ping": 25.0} for i in range(5)]
@@ -30,10 +40,10 @@ def run(model=MODEL, place=PLACE, deals=DEALS + LEASES, **changes):
     return analyze(book(deals, ()), points([]), query(**{**WANTED, **changes}), place, TODAY, model)
 
 
-def price(kind, place=PLACE, **changes):
+def price(kind, place=PLACE, model=MODEL, **changes):
     here = {} if kind == "presale" else {"x": place["x"], "y": place["y"]}
     blank = {"x": None, "y": None, "age_years": None} if kind == "presale" else {"age_years": 20.0}
-    return math.exp(predict_log(MODEL["model"], target(kind=kind, area_ping=25.0, rooms=2, trade_date=TODAY,
+    return math.exp(predict_log(model["model"], target(kind=kind, area_ping=25.0, rooms=2, trade_date=TODAY,
                                                        **{**blank, **here, **changes}))[0])
 
 
@@ -103,6 +113,59 @@ def test_the_ridge_model_still_works_for_homes():
     assert result["estimate"]["price"] == 50.0 and result["chart"]["title"] == "各變數對單價的影響（其他條件相同）"
 
 
+def test_a_floor_moves_the_estimate_and_narrows_its_interval():
+    for kind, scale in (("resale", 1), ("rent", 10_000), ("presale", 1)):
+        age = {"age_years": None} if kind == "presale" else {}
+        digits = 0 if kind == "rent" else 1
+        known, unknown = run(FLOORED, kind=kind, **AT_8, **age), run(FLOORED, kind=kind, **age)
+        at_8 = price(kind, model=FLOORED, **AT_8) * scale
+        nowhere = price(kind, model=FLOORED, floor=None, total_floors=None) * scale
+        assert known["estimate"]["price"] == round(at_8, digits) and unknown["estimate"]["price"] == round(nowhere, digits)
+        assert known["estimate"]["high"] == round(at_8 * 1.25, digits)
+        assert unknown["estimate"]["high"] == round(nowhere * 1.5, digits)
+        mae = MODEL["metrics"][kind]["counties"]["臺北市"]                     # each case quotes its own error
+        assert known["model_metrics"]["mae"] == mae and unknown["model_metrics"]["mae"] == mae + 2
+        higher = run(FLOORED, kind=kind, floor=12, total_floors=12, **age)["estimate"]["price"]
+        assert higher > known["estimate"]["price"]
+
+
+@pytest.mark.parametrize("given_field", [{"floor": 8}, {"total_floors": 12}])
+def test_half_a_floor_is_used_but_keeps_the_wide_interval(given_field):
+    e = run(FLOORED, **given_field)["estimate"]
+    p = price("resale", model=FLOORED, **{"floor": None, "total_floors": None, **given_field})
+    assert (e["price"], e["high"]) == (round(p, 1), round(p * 1.5, 1))
+
+
+def test_a_thin_county_quotes_the_whole_island_error_without_a_floor_too():
+    bare = {**FLOORED["metrics"]["resale"]["no_floor"], "counties": {}}
+    thin = {**FLOORED, "metrics": {**FLOORED["metrics"], "resale": {**FLOORED["metrics"]["resale"], "no_floor": bare}}}
+    assert (run(thin)["model_metrics"]["mae"], run(thin)["model_metrics"]["thin"]) == (6.9, True)
+    assert run(thin, **AT_8)["model_metrics"]["thin"] is False
+
+
+def test_the_yield_compares_the_same_floor():
+    e = run(FLOORED, kind="rent", **AT_8)["estimate"]
+    assert e["yield_pct"] == round(price("rent", model=FLOORED, **AT_8) * 12 / price("resale", model=FLOORED, **AT_8) * 100, 1)
+
+
+def test_a_model_without_floors_ignores_a_floor():
+    for kind in KINDS:
+        age = {"age_years": None} if kind == "presale" else {}
+        assert run(kind=kind, **AT_8, **age)["estimate"] == run(kind=kind, **age)["estimate"]
+
+
+@settings(deadline=None, max_examples=60)
+@given(kind=st.sampled_from(KINDS), floor=st.one_of(st.none(), st.integers(1, 40)), total=st.one_of(st.none(), st.integers(1, 40)),
+       area=st.floats(8, 120), age=st.integers(0, 60), rooms=st.integers(0, 6))
+def test_the_served_price_is_the_batch_price(kind, floor, total, area, age, rooms):
+    """Training and serving build their rows in different places; the same home must get the same number."""
+    base = {"county": "臺北市", "town": "信義區", "types": ["highrise"], "end": TODAY.isoformat(), "px": PLACE["x"], "py": PLACE["y"]}
+    served = _tree_log(FLOORED, base, area, rooms, kind, float(age), floor, total)
+    blank = {"x": None, "y": None, "age_years": None} if kind == "presale" else {"x": PLACE["x"], "y": PLACE["y"], "age_years": float(age)}
+    row = target(kind=kind, area_ping=area, rooms=rooms, trade_date=TODAY, floor=floor, total_floors=total, **blank)
+    assert served == predict_log(FLOORED["model"], pl.concat([target(), row, target(kind="rent")]))[1]
+
+
 # ---- what the user reads ----
 
 def chat(model=MODEL, *steps, deals=DEALS + LEASES + RENTS, located=()):
@@ -126,6 +189,46 @@ def test_the_home_answer_says_what_the_model_knows():
         assert fragment in reply["answer"], fragment
     assert "租" not in reply["answer"] and "偏窄" not in reply["answer"]
     assert filters(reply)["類型"] == ("成屋", "預設")
+
+
+def test_the_answer_names_the_floor_or_asks_for_it():
+    known, = chat(FLOORED, {**WANTED, **AT_8})
+    assert "2 房、8 樓/共 12 樓，約" in known["answer"] and "已納入圖釘位置和樓層，未納入屋況。" in known["answer"]
+    assert "會更準" not in known["answer"]
+    assert filters(known)["樓層"] == ("8 樓", "本輪修改") and filters(known)["總樓層"] == ("12 樓", "本輪修改")
+    unknown, = chat(FLOORED, WANTED)
+    assert "已納入圖釘位置，未納入樓層和屋況。補上樓層（例如 8 樓/共 15 樓）會更準。" in unknown["answer"]
+    assert "樓層" not in filters(unknown) and "總樓層" not in filters(unknown)
+    only, = chat(FLOORED, {**WANTED, "floor": 8})
+    assert "2 房、8 樓，約" in only["answer"] and "已納入圖釘位置和樓層，未納入屋況。補上總樓層會更準。" in only["answer"]
+    total, = chat(FLOORED, {**WANTED, "total_floors": 12})
+    assert "2 房、共 12 樓，約" in total["answer"] and "補上所在樓層會更準。" in total["answer"]
+    presale, = chat(FLOORED, {**WANTED, "kind": "presale", "age_years": None})
+    assert "預售資料沒有座標，這是臺北市信義區的水準。補上樓層（例如 8 樓/共 15 樓）會更準。" in presale["answer"]
+    old, = chat(MODEL, {**WANTED, **AT_8})                                 # rolled back: say so, and do not ask for a floor
+    assert "已納入圖釘位置，未納入樓層和屋況。" in old["answer"] and "會更準" not in old["answer"]
+
+
+def test_a_floor_is_kept_for_the_next_question_and_can_be_changed():
+    first, second, third = chat(FLOORED, {**WANTED, **AT_8}, {"floor": 3}, {"rooms": 3})
+    assert second["changed"] == ["floor"] and third["changed"] == ["rooms"]
+    assert (third["query"]["floor"], third["query"]["total_floors"]) == (3, 12)
+    assert first["answer"] != second["answer"] and "3 樓/共 12 樓" in third["answer"]
+
+
+def test_a_new_floor_that_does_not_fit_the_saved_building_starts_a_new_building():
+    """Only two numbers given together can contradict each other; a saved one belongs to the previous home."""
+    _, higher, lower = chat(FLOORED, {**WANTED, **AT_8}, {"floor": 20}, {"total_floors": 5})
+    assert higher["status"] == "answered" and (higher["query"]["floor"], higher["query"]["total_floors"]) == (20, None)
+    assert set(higher["changed"]) == {"floor", "total_floors"} and "補上總樓層會更準。" in higher["answer"]
+    assert lower["status"] == "answered" and (lower["query"]["floor"], lower["query"]["total_floors"]) == (None, 5)
+
+
+def test_a_floor_above_the_roof_is_asked_about():
+    reply, = chat(FLOORED, {**WANTED, "floor": 13, "total_floors": 12})
+    assert reply["status"] == "clarify" and reply["answer"] == "樓層不能高於總樓層，請再確認。"
+    roof, = chat(FLOORED, {**WANTED, "floor": 12, "total_floors": 12})
+    assert roof["status"] == "answered"
 
 
 def test_the_rent_answer():
@@ -217,9 +320,9 @@ HALF = st.one_of(st.sampled_from([0.0, 0.05, 1.5]), st.floats(0.0, 1.5, allow_na
 def test_interval_always_contains_the_estimate(widths):
     for with_county_figure in (True, False):
         # Without a county figure the default half applies to 臺北市 too.
-        model = {**MODEL, "half_width_log": {
-            kind: {"default": default, "counties": {"臺北市": county} if with_county_figure else {}}
-            for kind, (default, county) in widths.items()}}
+        half_widths = {kind: {"default": default, "counties": {"臺北市": county} if with_county_figure else {}}
+                       for kind, (default, county) in widths.items()}
+        model = {**FLOORED, "half_width_log": half_widths, "half_width_log_no_floor": half_widths}
         for kind, (default, county) in widths.items():
             half = county if with_county_figure else default
             changes = {"age_years": None} if kind == "presale" else {}

@@ -25,7 +25,8 @@ SECTIONS = ["Generated SQL", "Spatial Scope", "Data Sources & Tables", "Applied 
 
 def patch(**changes):
     return Patch(**{"intent": "query", "reason": None, "analysis": None, "months": None, "building_types": None,
-                    "radius_m": None, "budget_wan": None, "area_ping": None, "age_years": None, "rooms": None, "kind": None,
+                    "radius_m": None, "budget_wan": None, "area_ping": None, "age_years": None, "rooms": None, "floor": None,
+                    "total_floors": None, "kind": None,
                     "chart": None, **changes})
 
 
@@ -87,6 +88,14 @@ def test_five_turns_change_only_the_named_field():
         previous = reply
     assert previous["chart"]["kind"] == "ecdf"
     assert interpreter.calls[0][1] is None and interpreter.calls[1][1] == first["query"]
+
+
+@pytest.mark.parametrize("field", ["floor", "total_floors"])
+def test_a_floor_is_a_whole_number_a_building_can_have(field):
+    assert getattr(patch(**{field: 1}), field) == 1 and getattr(patch(**{field: 150}), field) == 150
+    for bad in (0, -1, 151, 8.5, "8"):
+        with pytest.raises(ValidationError):
+            patch(**{field: bad})
 
 
 def test_unsupported_turn_keeps_the_query_and_never_shows_old_results():
@@ -201,7 +210,7 @@ def test_patch_contract_is_strict_and_lists_every_field():
         with pytest.raises(ValidationError):
             patch(**bad)
     schema = json.loads(PATCH_SCHEMA)
-    assert set(schema["required"]) == set(schema["properties"]) and len(schema["properties"]) == 12
+    assert set(schema["required"]) == set(schema["properties"]) and len(schema["properties"]) == 14
 
 
 def pi_reply():

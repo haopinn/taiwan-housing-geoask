@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 
@@ -20,6 +20,7 @@ from scripts.pin_valuation_data import _TO_3826
 
 LOCATED_COLUMNS = ("deal_id", "release", "row_id", "longitude", "latitude", "village_code", "village_status",
                    "precision")
+TRAINING_SCHEMA = {**DEAL_SCHEMA, "floor": pl.Int64, "total_floors": pl.Int64}
 
 
 @dataclass(frozen=True)
@@ -65,17 +66,23 @@ def load_silver(build_dir: Path, members: bool = True) -> Silver:
 
 
 def load_training(build_dir: Path) -> tuple[DealBook, DealBook, pl.DataFrame]:
-    """(book, uncleaned book, every point projected) of a training build, for the evaluation frames."""
+    """(book, uncleaned book, every point projected) of a training build, for the evaluation frames.
+
+    Both books carry the floors on top of DEAL_SCHEMA; the served book does not.
+    """
     silver = load_silver(build_dir)
+    deals = pl.read_parquet(build_dir / "fct_deals.parquet", columns=list(TRAINING_SCHEMA)).cast(TRAINING_SCHEMA)
+    book = replace(silver.book, deals=deals)
     uncleaned = DealBook(
-        deals=pl.read_parquet(build_dir / "fct_deals_uncleaned.parquet", columns=list(DEAL_SCHEMA)).cast(DEAL_SCHEMA),
+        deals=pl.read_parquet(build_dir / "fct_deals_uncleaned.parquet", columns=list(TRAINING_SCHEMA))
+        .cast(TRAINING_SCHEMA),
         members=pl.read_parquet(build_dir / "fct_deal_members_uncleaned.parquet").cast(MEMBER_SCHEMA),
         excluded=pl.DataFrame(schema=EXCLUDED_SCHEMA), releases=silver.book.releases,
         captured_on=silver.book.captured_on)
     points = pl.read_parquet(build_dir / "fct_points.parquet", columns=["release", "row_id", "longitude", "latitude"])
     xs, ys = _TO_3826.transform(points["longitude"].to_numpy(), points["latitude"].to_numpy())
     points = points.with_columns(pl.Series("x", xs, dtype=pl.Float64), pl.Series("y", ys, dtype=pl.Float64))
-    return silver.book, uncleaned, points.select(list(POINT_SCHEMA)).cast(POINT_SCHEMA)
+    return book, uncleaned, points.select(list(POINT_SCHEMA)).cast(POINT_SCHEMA)
 
 
 class SilverSource:
