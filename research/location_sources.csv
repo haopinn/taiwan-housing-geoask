@@ -1,0 +1,35 @@
+dataset,edition,reference_day,published_on,basis
+moi_population,10412,2015-12-31,2016-02-01,"proxy: year-end data published by 1 Feb of the next year (月資料時效 10 日, https://www.stat.gov.tw/News_NoticeCalendar_Content.aspx?Ln=1&MetaI_D=58)"
+moi_population,10512,2016-12-31,2017-02-01,"proxy: year-end data published by 1 Feb of the next year (月資料時效 10 日, https://www.stat.gov.tw/News_NoticeCalendar_Content.aspx?Ln=1&MetaI_D=58)"
+moi_population,10612,2017-12-31,2018-02-01,"proxy: year-end data published by 1 Feb of the next year (月資料時效 10 日, https://www.stat.gov.tw/News_NoticeCalendar_Content.aspx?Ln=1&MetaI_D=58)"
+moi_population,10712,2018-12-31,2019-02-01,"proxy: year-end data published by 1 Feb of the next year (月資料時效 10 日, https://www.stat.gov.tw/News_NoticeCalendar_Content.aspx?Ln=1&MetaI_D=58)"
+moi_population,10812,2019-12-31,2020-02-01,"proxy: year-end data published by 1 Feb of the next year (月資料時效 10 日, https://www.stat.gov.tw/News_NoticeCalendar_Content.aspx?Ln=1&MetaI_D=58)"
+moi_population,10912,2020-12-31,2021-02-01,"proxy: year-end data published by 1 Feb of the next year (月資料時效 10 日, https://www.stat.gov.tw/News_NoticeCalendar_Content.aspx?Ln=1&MetaI_D=58)"
+moi_population,11012,2021-12-31,2022-02-01,"proxy: year-end data published by 1 Feb of the next year (月資料時效 10 日, https://www.stat.gov.tw/News_NoticeCalendar_Content.aspx?Ln=1&MetaI_D=58)"
+moi_population,11112,2022-12-31,2023-02-01,"proxy: year-end data published by 1 Feb of the next year (月資料時效 10 日, https://www.stat.gov.tw/News_NoticeCalendar_Content.aspx?Ln=1&MetaI_D=58)"
+moi_population,11212,2023-12-31,2024-02-01,"proxy: year-end data published by 1 Feb of the next year (月資料時效 10 日, https://www.stat.gov.tw/News_NoticeCalendar_Content.aspx?Ln=1&MetaI_D=58)"
+moi_population,11312,2024-12-31,2025-02-01,"proxy: year-end data published by 1 Feb of the next year (月資料時效 10 日, https://www.stat.gov.tw/News_NoticeCalendar_Content.aspx?Ln=1&MetaI_D=58)"
+moi_population,11412,2025-12-31,2026-02-01,"proxy: year-end data published by 1 Feb of the next year (月資料時效 10 日, https://www.stat.gov.tw/News_NoticeCalendar_Content.aspx?Ln=1&MetaI_D=58)"
+moi_education,104,2015-12-31,2016-06-30,proxy: 30 Jun of the next year (https://data.gov.tw/dataset/8409 already listed year 114 on 2026-03-05)
+moi_education,105,2016-12-31,2017-06-30,proxy: 30 Jun of the next year (https://data.gov.tw/dataset/8409 already listed year 114 on 2026-03-05)
+moi_education,106,2017-12-31,2018-06-30,proxy: 30 Jun of the next year (https://data.gov.tw/dataset/8409 already listed year 114 on 2026-03-05)
+moi_education,107,2018-12-31,2019-06-30,proxy: 30 Jun of the next year (https://data.gov.tw/dataset/8409 already listed year 114 on 2026-03-05)
+moi_education,108,2019-12-31,2020-06-30,proxy: 30 Jun of the next year (https://data.gov.tw/dataset/8409 already listed year 114 on 2026-03-05)
+moi_education,109,2020-12-31,2021-06-30,proxy: 30 Jun of the next year (https://data.gov.tw/dataset/8409 already listed year 114 on 2026-03-05)
+moi_education,110,2021-12-31,2022-06-30,proxy: 30 Jun of the next year (https://data.gov.tw/dataset/8409 already listed year 114 on 2026-03-05)
+moi_education,111,2022-12-31,2023-06-30,proxy: 30 Jun of the next year (https://data.gov.tw/dataset/8409 already listed year 114 on 2026-03-05)
+moi_education,112,2023-12-31,2024-06-30,proxy: 30 Jun of the next year (https://data.gov.tw/dataset/8409 already listed year 114 on 2026-03-05)
+moi_education,113,2024-12-31,2025-06-30,proxy: 30 Jun of the next year (https://data.gov.tw/dataset/8409 already listed year 114 on 2026-03-05)
+moi_education,114,2025-12-31,2026-06-30,proxy: 30 Jun of the next year (https://data.gov.tw/dataset/8409 already listed year 114 on 2026-03-05)
+fia_income,101,2012-12-31,2015-09-30,"proxy: 30 Sep, three years after the income year (112年度 statistics announced 30 Jun 2025, https://udn.com/news/story/7243/9602332; village table updated each August, https://data.gov.tw/dataset/103066)"
+fia_income,102,2013-12-31,2016-09-30,"proxy: 30 Sep, three years after the income year (112年度 statistics announced 30 Jun 2025, https://udn.com/news/story/7243/9602332; village table updated each August, https://data.gov.tw/dataset/103066)"
+fia_income,103,2014-12-31,2017-09-30,"proxy: 30 Sep, three years after the income year (112年度 statistics announced 30 Jun 2025, https://udn.com/news/story/7243/9602332; village table updated each August, https://data.gov.tw/dataset/103066)"
+fia_income,104,2015-12-31,2018-09-30,"proxy: 30 Sep, three years after the income year (112年度 statistics announced 30 Jun 2025, https://udn.com/news/story/7243/9602332; village table updated each August, https://data.gov.tw/dataset/103066)"
+fia_income,105,2016-12-31,2019-09-30,"proxy: 30 Sep, three years after the income year (112年度 statistics announced 30 Jun 2025, https://udn.com/news/story/7243/9602332; village table updated each August, https://data.gov.tw/dataset/103066)"
+fia_income,106,2017-12-31,2020-09-30,"proxy: 30 Sep, three years after the income year (112年度 statistics announced 30 Jun 2025, https://udn.com/news/story/7243/9602332; village table updated each August, https://data.gov.tw/dataset/103066)"
+fia_income,107,2018-12-31,2021-09-30,"proxy: 30 Sep, three years after the income year (112年度 statistics announced 30 Jun 2025, https://udn.com/news/story/7243/9602332; village table updated each August, https://data.gov.tw/dataset/103066)"
+fia_income,108,2019-12-31,2022-09-30,"proxy: 30 Sep, three years after the income year (112年度 statistics announced 30 Jun 2025, https://udn.com/news/story/7243/9602332; village table updated each August, https://data.gov.tw/dataset/103066)"
+fia_income,109,2020-12-31,2023-09-30,"proxy: 30 Sep, three years after the income year (112年度 statistics announced 30 Jun 2025, https://udn.com/news/story/7243/9602332; village table updated each August, https://data.gov.tw/dataset/103066)"
+fia_income,110,2021-12-31,2024-09-30,"proxy: 30 Sep, three years after the income year (112年度 statistics announced 30 Jun 2025, https://udn.com/news/story/7243/9602332; village table updated each August, https://data.gov.tw/dataset/103066)"
+fia_income,111,2022-12-31,2025-09-30,"proxy: 30 Sep, three years after the income year (112年度 statistics announced 30 Jun 2025, https://udn.com/news/story/7243/9602332; village table updated each August, https://data.gov.tw/dataset/103066)"
+fia_income,112,2023-12-31,2026-09-30,"proxy: 30 Sep, three years after the income year (112年度 statistics announced 30 Jun 2025, https://udn.com/news/story/7243/9602332; village table updated each August, https://data.gov.tw/dataset/103066)"
