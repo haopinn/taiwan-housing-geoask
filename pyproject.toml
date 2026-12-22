@@ -35,4 +35,4 @@ dev = [
 ]
 
 [dependency-groups]
-dev = ["pytest>=8", "hypothesis>=6"]
+dev = ["pytest>=8", "hypothesis>=6", "z3-solver>=4.13"]
