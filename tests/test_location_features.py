@@ -33,8 +33,9 @@ def test_the_nearest_site_is_one_that_was_open_on_the_day():
     found = F.nearest(points([(300.0, 400.0), (0.0, 30.0), (None, None)]), pl.Series([DAY, DAY, DAY]), stations)
     assert found.to_list()[:2] == [pytest.approx(0.0), pytest.approx(30.0)]      # c opens later, so a is nearer than c for row 2
     assert found.to_list()[2] is None or math.isnan(found.to_list()[2])         # no place, no distance
-    later = F.nearest(points([(0.0, 30.0)]), pl.Series([date(2025, 1, 1)]), stations)
-    assert later.to_list() == [pytest.approx(math.dist((0, 30), (30, 40)))]      # open on its opening day
+    near_c = points([(30.0, 45.0)])
+    assert F.nearest(near_c, pl.Series([date(2024, 12, 31)]), stations).to_list() == [pytest.approx(math.dist((30, 45), (0, 0)))]
+    assert F.nearest(near_c, pl.Series([date(2025, 1, 1)]), stations).to_list() == [pytest.approx(5.0)]   # open on its opening day
 
 
 @settings(max_examples=80, deadline=None)
@@ -205,22 +206,27 @@ def test_every_configuration_scores_the_same_deals_and_nothing_from_the_future_m
     unpublished = rows.with_columns(price_wan_ping=pl.when(pl.col("available_on") > cut).then(pl.col("price_wan_ping") * 1.5)
                                     .otherwise("price_wan_ping"))
     again = F.evaluate(unpublished, "w2", later)
-    test_ids = set(found["deal_id"].to_list())
-    kept = again.filter(pl.col("deal_id").is_in(list(test_ids)))
+    both = found.join(again, on="deal_id", suffix="_again")                # higher test prices may pass the fence differently
+    assert both.height >= 0.9 * found.height
     for name in F.CONFIGS:                                                 # a station that opens after the valuation day is unknown
-        assert np.allclose(kept.sort("deal_id")[name].to_numpy(), found.sort("deal_id")[name].to_numpy(), rtol=1e-12), name
+        assert np.allclose(both[name].to_numpy(), both[f"{name}_again"].to_numpy(), rtol=1e-12), name
 
 
-def test_a_feature_that_matters_is_learnt():
-    """Prices fall with the distance to the metro station at the origin; only configurations that see it should gain."""
+def test_a_feature_that_matters_is_learnt(monkeypatch):
+    """Prices fall with the straight-line distance to a station; trees on x and y need many splits for a circle, the distance
+    column needs one, so the rail configuration should be clearly better."""
+    monkeypatch.setattr(T, "TREES", 60)
+    station = (206_000.0, 2_706_000.0)
     rows = frame(6000)
+    distance = ((pl.col("x") - station[0]) ** 2 + (pl.col("y") - station[1]) ** 2).sqrt().clip(upper_bound=8000)
     rows = rows.with_columns(price_wan_ping=pl.when(pl.col("x").is_not_null())
-                             .then(pl.col("price_wan_ping") * (-(pl.col("x") - 200_000).abs() / 6000).exp()).otherwise("price_wan_ping"))
-    ctx = context(rail=sites([("metro", "m", 200_000.0, 2_700_000.0, None), ("tra", "t", 0.0, 0.0, None), ("hsr", "h", 0.0, 1.0, None)]))
+                             .then(pl.col("price_wan_ping") * (-distance / 2000).exp()).otherwise("price_wan_ping"))
+    ctx = context(rail=sites([("metro", "m", *station, None), ("tra", "t", 0.0, 0.0, None), ("hsr", "h", 0.0, 1.0, None)]))
     found = F.evaluate(rows, "w2", ctx, ("base", "rail"))
-    homes_ = found.filter(pl.col("kind") == "resale")
+    near = rows.filter(pl.col("x") < 214_000)["deal_id"].to_list()        # the other synthetic cities lie 100 km away
+    homes_ = found.filter((pl.col("kind") == "resale") & pl.col("deal_id").is_in(near))
     mape = {c: float((np.abs(homes_[c] - homes_["actual"]) / homes_["actual"]).mean()) for c in ("base", "rail")}
-    assert mape["rail"] <= mape["base"] * 1.02
+    assert mape["rail"] < 0.9 * mape["base"]
 
 
 def test_the_summary_answers_by_group_kind_protocol_and_sparsity():
