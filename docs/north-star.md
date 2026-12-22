@@ -187,7 +187,7 @@ sequenceDiagram
 | 03 | **Spatial Data Science**（P2；H3） | 樹模型殘差的 Global／Local Moran（LISA）與權重矩陣敏感度；partial pooling 與逐層退回比較；寫成研究文件。SAR／SEM／MGWR 與 kriging 往前時間回測 ⏸（重開條件：殘差仍有顯著空間自相關） | 🟡 行政區尺度 kernel／kriging PoC（未採用）；逐點 regression kriging 內插 PoC 與 variogram 診斷（非 point-in-time，未取代 baseline） |
 | 04 | **AVM**（P1、P2；H3、MLE） | M0 可比中位數、M1 Ridge、M2 樹模型在時間、空間、時空留出下比較；主指標 MAPE（附 MAE），依稀疏度分組報告；MLflow 紀錄；95% 區間由 `publish` 閘門檢查涵蓋率 | 🟡 單一模型（成屋、預售、租金）已發布，2026-12-22 起納入樓層：MAPE 成屋 13.7%（n=44,756）、租金 13.8%、預售 12.6%，沒給樓層時 14.8%／14.1%／13.4%（2025-01 至 2026-12 四個測試期，見 [README](../README.md#估價誤差)）；依稀疏度分組與車站、村里人口等地點特徵見[地點特徵研究](../research/location_features.md)（研究，未上線）；擴充暫停至 P2c，下一項為捷運距離特徵 |
 | 05 | **Agentic Self-service Analytics**（P1–P4；H1） | Typed tools + AnalysisPlan + validator + DashboardSpec renderer；Agent Mode 可完成 §1 的範例 prompt | 🟡 落釘多輪問答、題庫與證據面板（見 [Phase Path](phase-path.md#p0b-落釘多輪問答)）；`create_chart` 出圖（折線、長條、直方、散點，圖表與回答共用 `revision`）；白話解讀＋validator（P2d）、路名解析、區域篩選（P3）與完整 DashboardSpec 待做；擴充暫停至 P2c |
-| 06 | **Advanced Research & Agent Eval**（P4；H1、H3） | 前瞻展望：DiD 事件研究驗證「區域相對同縣市表現」，回測勝過 baseline 才上線；GNN／時空模型 ablation；約 100 題 spatial agent benchmark，比較不同 agent 設計 | 🟡 題庫 88 輪（Pydantic Evals、Qwen replay CI），已比較 Luna 與本機 Qwen；事件研究先導（P2-R）未開工，改與 P2b 平行；GNN ⏸ |
+| 06 | **Advanced Research & Agent Eval**（P4；H1、H3） | 前瞻展望：DiD 事件研究驗證「區域相對同縣市表現」，回測勝過 baseline 才上線；GNN／時空模型 ablation；約 100 題 spatial agent benchmark，比較不同 agent 設計 | 🟡 題庫 88 輪（Pydantic Evals、Qwen replay CI），已比較 Luna 與本機 Qwen；事件研究先導（P2-R）完成但未通過，P3 不加展望欄；GNN ⏸ |
 
 **目前焦點：M01、M02 收尾。** P0a／P0b 已打通地圖 → 問答 → 圖表，P2a 已把資料段接回 dbt；接下來擴充入口。順序：P2a dbt Silver ✅ → P2b 路段（∥ P2-R 事件研究先導）→ P2c 收尾（含公開實例彙總化）→ P2d 白話解讀＋validator → P3 區域篩選＋前瞻展望 → M04 捷運距離特徵。M04、M05 擴充暫停至 P2c（修 bug 除外）。實作順序與驗收見 [Phase Path](phase-path.md)。
 
@@ -241,6 +241,7 @@ Session 結束時：
 - 2026-12-13：審閱加入長期投資者 P4。
 - 2026-12-16：雙終極目標與取捨規則（§1）；近 10 年定位；焦點改為 M01、M02 收尾，M04、M05 擴充暫停至 P2c；P0a 已移除。
 - 2026-12-21：P2-R 事件研究先導改與 P2b 平行（原訂與 P2a 平行，未開工）。
+- 2026-12-22：P2-R [未通過](../research/event_study_pilot.md)（9 件事件僅 2 件走勢平行），P3 不加「事件驅動的相對展望」欄。
 
 **資料與定位**
 - 2026-12-03：M01 以門牌為主，地號中心點暫停（`house-pricing-moa-history` 於 2026-12-16 停用）；門牌失敗列延後 300 秒、同列 3 次後標 unknown。
