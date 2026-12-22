@@ -1,4 +1,5 @@
 """Static contract of the multi-turn question panel. Rendering is checked in a real browser by the reviewer."""
+import json
 import re
 import shutil
 import subprocess
@@ -90,3 +91,125 @@ def test_scripts_never_inject_markup_and_parse():
     if node := shutil.which("node"):
         for name in ("p0b-ask.js", "p0b-pin.js"):
             assert subprocess.run([node, "--check", str(STATIC / name)], capture_output=True).returncode == 0
+
+
+@pytest.fixture
+def public_page(tmp_path_factory):
+    prepared, source, _ = live_world(tmp_path_factory.mktemp("public"), public=True)
+    with TestClient(p0b.create_app(source, prepared, public_origin="https://demo.example.test"),
+                    base_url=ORIGIN["Origin"]) as session:
+        yield session.get("/").text
+
+
+def test_the_public_page_explains_cells_and_never_offers_single_deals(page, public_page):
+    _, private = page
+    for gone in ("p0b-deals.js", "成交點", "看明細", "點一下"):
+        assert gone in private and gone not in public_page
+    assert "成交方格" not in private and "cell-key" not in private
+    for text in ("成交方格", "近 36 個月成屋中位數，少於 5 筆的方格不顯示", "歷史描述，非鑑價", "萬元/坪", 'class="cell-key"'):
+        assert text in public_page
+    key = public_page[public_page.index('class="cell-key"'):]
+    key = key[:key.index("</ul>")]
+    assert re.findall(r"</span>([^<]+)</li>", key) == ["&lt;15", "15–&lt;20", "20–&lt;25", "25–&lt;40", "≥40"]
+    assert 'value="transactions"' in public_page and 'value="density"' in public_page     # p0b.js reads both
+
+
+def test_the_map_script_draws_cells_only_when_the_server_sends_them():
+    script = (STATIC / "p0b.js").read_text(encoding="utf-8")
+    assert "'cells' in overview" in script and "overview.points" in script
+    assert "clusterProperties" in script and "innerHTML" not in script
+    for value in ("15", "20", "25", "40", "#b9aef2", "#9a86ea", "#7a5fe0", "#5b3cc0", "#3a2382"):
+        assert value in script
+    if node := shutil.which("node"):
+        assert subprocess.run([node, "--check", str(STATIC / "p0b.js")], capture_output=True).returncode == 0
+
+
+# Runs p0b-ask.js in node with a DOM of plain objects, answers one question with the given chart, and prints every
+# node of the answer as [tag, own text, attributes].
+ASK_HARNESS = """
+const fs = require('fs');
+const [script, chart] = [process.argv[1], JSON.parse(process.argv[2])];
+class El {
+  constructor(tag) { Object.assign(this, { tag, children: [], attrs: {}, on: {}, own: '', value: '', style: {} }); }
+  set textContent(text) { this.own = String(text); this.children = []; }
+  get textContent() { return this.own + this.children.map((c) => c.textContent ?? c).join(''); }
+  append(...items) { this.children.push(...items); }
+  prepend(...items) { this.children.unshift(...items); }
+  replaceChildren(...items) { this.children = items; }
+  setAttribute(key, value) { this.attrs[key] = value; }
+  getAttribute(key) { return this.attrs[key]; }
+  addEventListener(name, run) { this.on[name] = run; }
+}
+const nodes = {};
+globalThis.document = { querySelector: (id) => (nodes[id] ??= new El(id)), createElement: (tag) => new El(tag),
+  createElementNS: (_ns, tag) => new El(tag) };
+globalThis.window = { pinInvestigation: { pin: () => ({ lng: 121.5, lat: 25 }) } };
+globalThis.fetch = async () => ({ ok: true, json: async () => ({ thread_id: 't', turn: 1, answer: '', changed: [], evidence: [], chart }) });
+(0, eval)(fs.readFileSync(script, 'utf8'));
+nodes['#ask-input'].value = 'q';
+nodes['#ask-form'].on.submit({ preventDefault() {} }).then(() => {
+  const out = [];
+  const walk = (el) => { if (!(el instanceof El)) return; out.push([el.tag, el.own, el.attrs]); el.children.forEach(walk); };
+  walk(nodes['#ask-log']);
+  console.log(JSON.stringify(out));
+});
+"""
+
+
+def drawn(chart):
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    done = subprocess.run([node, "-e", ASK_HARNESS, str(STATIC / "p0b-ask.js"), json.dumps(chart)],
+                          capture_output=True, text=True, check=True)
+    nodes = json.loads(done.stdout)
+    assert "NaN" not in done.stdout and "null" not in done.stdout and "undefined" not in done.stdout
+    return nodes
+
+
+def texts(nodes, tag):
+    return [text for name, text, _attrs in nodes if name == tag]
+
+
+def rows_chart(kind, rows, **more):
+    return {"kind": kind, "rows": rows, "title": "圖", "n": 24, "missing": 0, "warnings": [], "scope_label": "附近",
+            "x_label": "總價", "y_label": "件數", "x_unit": "萬元", "y_unit": "件", "window": {}, **more}
+
+
+def bins(*counts):
+    """Counts as the server sends them; '<5' is a group of 1 to 4 deals, 'x' one withheld to protect it."""
+    hidden = {"<5": True, "x": False}
+    return [{"from": 500 * i, "to": 500 * (i + 1), "x": f"{i}", "color": None,
+             **({"n": None, "y": None, "few": hidden[n]} if n in hidden else {"n": n, "y": n})} for i, n in enumerate(counts)]
+
+
+def test_withheld_histogram_groups_have_a_label_and_no_bar():
+    for chart in (rows_chart("hist", bins(12, "<5", 0, "x")),
+                  {"kind": "hist", "title": "圖", "scope": "nearby", "bins": bins(12, "<5", 0, "x")}):
+        nodes = drawn(chart)
+        cells = texts(nodes, "td")
+        assert cells.count("少於 5 筆") >= 1 and "不顯示" in cells and "12" in cells and "0" in cells
+        titles = texts(nodes, "title")
+        assert any("少於 5 筆" in t for t in titles) and any("不顯示" in t for t in titles)
+        assert "<5" in texts(nodes, "text")
+        bars = [attrs for tag, _text, attrs in nodes if tag in ("rect", "path")]
+        assert len(bars) == 2                                       # 12 and 0; nothing is drawn for a withheld group
+
+
+def test_a_histogram_with_every_group_withheld_draws_nothing():
+    nodes = drawn(rows_chart("hist", bins("<5", 0, "<5")))
+    assert texts(nodes, "svg") == [] and any("各組都少於 5 筆" in t for t in texts(nodes, "p"))
+    assert texts(nodes, "td").count("少於 5 筆") >= 2
+
+
+def test_grouped_scatter_points_say_how_many_deals_they_stand_for():
+    grouped = drawn(rows_chart("scatter", [{"x": 10, "y": 20, "n": 6, "color": None}, {"x": 30, "y": 25, "n": 5, "color": None}]))
+    assert any("6 筆成交的中位數" in t for t in texts(grouped, "title"))
+    assert "n" in texts(grouped, "th") and "6" in texts(grouped, "td")
+    single = drawn(rows_chart("scatter", [{"x": 10, "y": 20, "n": 1, "color": None}]))
+    assert "n" not in texts(single, "th") and not any("中位數" in t for t in texts(single, "title"))
+    age = {"kind": "scatter", "scope": "nearby", "title": "圖", "unit": "萬元/坪", "x_label": "屋齡（年）"}
+    nodes = drawn({**age, "points": [[10, 50, 6], [20, 40, 5]]})
+    assert any("6 筆成交的中位數" in t for t in texts(nodes, "title")) and "n" in texts(nodes, "th")
+    nodes = drawn({**age, "points": [[10, 50], [20, 40]]})
+    assert "n" not in texts(nodes, "th") and not any("中位數" in t for t in texts(nodes, "title"))

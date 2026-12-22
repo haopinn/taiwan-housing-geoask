@@ -29,6 +29,8 @@ from scripts.pin_valuation_data import BUILDING_TYPES, TAIPEI, _TO_3826
 TYPES = {**BUILDING_TYPES, "公寓(5樓含以下無電梯)": "apartment"}
 MIN_MEDIAN_N = 5
 MIN_SAMPLE_N = 20
+PUBLIC_GROUPS = 20  # most points per colour in a public scatter
+GROUPED_NOTE = f"每點為至少 {MIN_MEDIAN_N} 筆成交的中位數"
 # 實價登錄 files every deal in these cities under the city name instead of the district.
 CITIES_WITHOUT_DISTRICTS = ("新竹市", "嘉義市")
 FRACTIONS = [round(i / 50, 2) for i in range(51)]  # 0.0, 0.02, ..., 1.0
@@ -228,6 +230,56 @@ WHERE scope = $chart_scope AND age_years IS NOT NULL
 ORDER BY hash(deal_id), deal_id
 LIMIT 300"""
 
+
+def grouped_points(xs: str, ys: str, color: str, deal_id: str, source: str) -> str:
+    """SQL after the scoped CTE for a public scatter: medians of equal-sized groups along x, at least 5 deals each.
+    A colour with fewer than 5 deals gives no point. Columns: x, y, color, n."""
+    return f""", picked AS (
+    SELECT {xs} AS x, {ys} AS y, {color} AS color,
+        row_number() OVER (PARTITION BY {color} ORDER BY {xs}, hash({deal_id}), {deal_id}) - 1 AS rank,
+        count(*) OVER (PARTITION BY {color}) AS total
+    {source}
+)
+SELECT quantile_cont(x, 0.5) AS x, quantile_cont(y, 0.5) AS y, color, count(*) AS n
+FROM picked
+WHERE total >= {MIN_MEDIAN_N}
+GROUP BY color, rank * least({PUBLIC_GROUPS}, total // {MIN_MEDIAN_N}) // total
+ORDER BY color, min(rank)"""
+
+
+AGE_GROUPS = grouped_points("age_years", "price_wan_ping", "NULL", "deal_id",
+                            "FROM scoped WHERE scope = $chart_scope AND age_years IS NOT NULL")
+
+
+def hidden_bins(counts: list[int]) -> set[int]:
+    """Histogram bins whose count the public site withholds: those of 1 to 4 deals. When there is only one, the smallest
+    other bin is withheld too, because the total would give the single one away."""
+    hidden = {i for i, n in enumerate(counts) if 0 < n < MIN_MEDIAN_N}
+    others = [i for i, n in enumerate(counts) if n >= MIN_MEDIAN_N]
+    if len(hidden) == 1 and others:
+        hidden.add(min(others, key=lambda i: counts[i]))
+    return hidden
+
+
+def hide_bins(bins: list[dict], values: tuple[str, ...]) -> list[dict]:
+    """The bins with withheld ones blanked; `few` tells a bin of 1 to 4 deals from one hidden to protect it."""
+    hidden = hidden_bins([item["n"] for item in bins])
+    return [{**item, **dict.fromkeys(values), "few": item["n"] < MIN_MEDIAN_N} if i in hidden else item
+            for i, item in enumerate(bins)]
+
+
+def public_curve(points: list[list], n: int) -> list[list]:
+    """The quantiles [value, fraction] of n deals that have at least 5 deals beyond them on each side and between
+    neighbours. Closer ones would spell out single totals. Fewer than 20 deals give no curve."""
+    kept, least = [], MIN_MEDIAN_N - 1
+    for value, fraction in points if n >= MIN_SAMPLE_N else []:
+        rank = fraction * (n - 1)
+        if least <= rank <= n - MIN_MEDIAN_N:
+            kept.append([value, fraction])
+            least = rank + MIN_MEDIAN_N
+    return kept
+
+
 # Continues the scoped CTE. District scope only; a new build is 2 years old or less.
 NEW_BUILD = f""", periods AS (
     SELECT
@@ -262,6 +314,14 @@ SELECT prev_n, recent_n,
     CASE WHEN prev_n >= {MIN_SAMPLE_N} AND recent_n >= {MIN_SAMPLE_N}
          THEN round((rs - ps) * ((pn + rn) / 2 - (po + ro) / 2), 1) END AS mix_effect
 FROM effects"""
+
+
+# The smallest group of new or older homes in either period: its mean feeds the split, so a thin one is withheld in public.
+NEW_BUILD_GROUPS = """SELECT min(n) FROM (
+    SELECT count(*) AS n FROM scoped
+    WHERE scope = 'district' AND age_years IS NOT NULL
+    GROUP BY trade_date < CAST($split AS DATE), age_years <= 2
+)"""
 
 
 # Estimate comparables: district scope, area within 30% and age within 5 years of the query, both inclusive.
@@ -314,11 +374,11 @@ def _run(con, name: str, select: str, params: dict) -> tuple[list[tuple], dict]:
     return con.execute(sql, params).fetchall(), {"name": name, "sql": sql, "params": params}
 
 
-def _summary(con, base, query, scopes, chart_scope, extra, model) -> tuple[dict, list[dict]]:
+def _summary(con, base, query, scopes, chart_scope, extra, model, public) -> tuple[dict, list[dict]]:
     return {"kind": "none"}, []
 
 
-def _trend(con, base, query, scopes, chart_scope, extra, model) -> tuple[dict, list[dict]]:
+def _trend(con, base, query, scopes, chart_scope, extra, model, public) -> tuple[dict, list[dict]]:
     rows, entry = _run(con, "trend", TREND, dict(base))
     presale_rows, presale_entry = _run(con, "trend_presale", TREND_PRESALE, dict(base))
     found = {(scope, label): (n, median) for scope, label, n, median in rows}
@@ -341,7 +401,7 @@ def _trend(con, base, query, scopes, chart_scope, extra, model) -> tuple[dict, l
     return chart, [entry, presale_entry]
 
 
-def _budget(con, base, query, scopes, chart_scope, extra, model) -> tuple[dict, list[dict]]:
+def _budget(con, base, query, scopes, chart_scope, extra, model, public) -> tuple[dict, list[dict]]:
     if query.get("budget_wan") is None:
         raise ValueError("budget analysis needs budget_wan")
     rows, entry = _run(con, "budget", BUDGET, {**base, "budget_wan": float(query["budget_wan"])})
@@ -356,10 +416,12 @@ def _budget(con, base, query, scopes, chart_scope, extra, model) -> tuple[dict, 
              "unit": "萬元", "budget_wan": query["budget_wan"],
              "share": scopes[chart_scope]["share_within_budget"],
              "points": [[value, fraction] for value, fraction in zip(quantiles, FRACTIONS)]}
+    if public:
+        chart["points"] = public_curve(chart["points"], scopes[chart_scope]["n"])
     return chart, [entry]
 
 
-def _by_type(con, base, query, scopes, chart_scope, extra, model) -> tuple[dict, list[dict]]:
+def _by_type(con, base, query, scopes, chart_scope, extra, model, public) -> tuple[dict, list[dict]]:
     rows, entry = _run(con, "by_type", BY_TYPE, dict(base))
     found = {(row[0], row[1]): row[2:] for row in rows}
     if scopes[chart_scope]["n"] == 0:
@@ -377,19 +439,21 @@ def _by_type(con, base, query, scopes, chart_scope, extra, model) -> tuple[dict,
     return chart, [entry]
 
 
-def _total_hist(con, base, query, scopes, chart_scope, extra, model) -> tuple[dict, list[dict]]:
+def _total_hist(con, base, query, scopes, chart_scope, extra, model, public) -> tuple[dict, list[dict]]:
     rows, entry = _run(con, "total_hist", TOTAL_HIST, dict(base))
     if scopes[chart_scope]["n"] == 0:
         return {"kind": "none"}, [entry]
     counts = {(scope, int(bin_)): n for scope, bin_, n in rows}
     bins = [{"from": 500 * i, "to": 500 * (i + 1) if i < 10 else None, "n": counts.get((chart_scope, i), 0)}
             for i in range(11)]
+    if public:
+        bins = hide_bins(bins, ("n",))
     label = scopes[chart_scope]["label"]
     chart = {"kind": "hist", "scope": chart_scope, "title": f"{label}：成交總價分布", "unit": "萬元", "bins": bins}
     return chart, [entry]
 
 
-def _vs_district(con, base, query, scopes, chart_scope, extra, model) -> tuple[dict, list[dict]]:
+def _vs_district(con, base, query, scopes, chart_scope, extra, model, public) -> tuple[dict, list[dict]]:
     rows, overall_entry = _run(con, "vs_district", VS_OVERALL, dict(base))
     type_rows, types_entry = _run(con, "vs_district_by_type", VS_TYPES, dict(base))
     nearby_n, district_n, nearby_median, district_median, difference = rows[0]
@@ -414,7 +478,7 @@ def _vs_district(con, base, query, scopes, chart_scope, extra, model) -> tuple[d
     return chart, [overall_entry, types_entry]
 
 
-def _age_price(con, base, query, scopes, chart_scope, extra, model) -> tuple[dict, list[dict]]:
+def _age_price(con, base, query, scopes, chart_scope, extra, model, public) -> tuple[dict, list[dict]]:
     params = {**base, "chart_scope": chart_scope}
     rows, corr_entry = _run(con, "age_price", AGE_CORR, params)
     n, correlation = rows[0]
@@ -427,25 +491,35 @@ def _age_price(con, base, query, scopes, chart_scope, extra, model) -> tuple[dic
     if effect is not None:
         extra["age_effect"] = effect
         extra.update(_used(model, base["county"], base["kind"]))
-    point_rows, points_entry = _run(con, "age_points", AGE_POINTS, params)
+    point_rows, points_entry = _run(con, "age_points", AGE_GROUPS if public else AGE_POINTS, params)
     label = scopes[chart_scope]["label"]
-    chart = {"kind": "scatter", "scope": chart_scope, "title": f"{label}：屋齡與單價", "unit": "萬元/坪",
-             "x_label": "屋齡（年）", "points": [[age, price] for age, price in point_rows]}
+    chart = {"kind": "scatter", "scope": chart_scope, "title": f"{label}：屋齡與單價{f'（{GROUPED_NOTE}）' if public else ''}", "unit": "萬元/坪",
+             "x_label": "屋齡（年）", "points": [[age, price, *rest[1:]] for age, price, *rest in point_rows]}  # public points end with their n
     return chart, [corr_entry, points_entry]
 
 
-def _new_build(con, base, query, scopes, chart_scope, extra, model) -> tuple[dict, list[dict]]:
+def _new_build(con, base, query, scopes, chart_scope, extra, model, public) -> tuple[dict, list[dict]]:
     split = _months_before(date.fromisoformat(base["end"]), NEW_BUILD_SPLIT_MONTHS)
     rows, entry = _run(con, "new_build", NEW_BUILD, {**base, "split": split.isoformat()})
     (prev_n, recent_n, prev_mean, recent_mean, prev_share, recent_share,
      change, price_effect, mix_effect) = rows[0]
+    entries = [entry]
+    if public:
+        groups, groups_entry = _run(con, "new_build_groups", NEW_BUILD_GROUPS, {**base, "split": split.isoformat()})
+        entries.append(groups_entry)
+        if prev_n < MIN_MEDIAN_N:
+            prev_mean = prev_share = None
+        if recent_n < MIN_MEDIAN_N:
+            recent_mean = recent_share = None
+        if (groups[0][0] or 0) < MIN_MEDIAN_N:
+            change = price_effect = mix_effect = None
     extra["new_build"] = {
         "previous": {"n": prev_n, "mean": prev_mean, "new_share": prev_share},
         "recent": {"n": recent_n, "mean": recent_mean, "new_share": recent_share},
         "change": change, "price_effect": price_effect, "mix_effect": mix_effect,
     }
     if change is None:
-        return {"kind": "none"}, [entry]
+        return {"kind": "none"}, entries
     label = scopes["district"]["label"]
 
     def group(name: str, value: float) -> dict:
@@ -454,7 +528,7 @@ def _new_build(con, base, query, scopes, chart_scope, extra, model) -> tuple[dic
     chart = {"kind": "bars", "scope": "district", "title": f"{label}：近 12 個月單價變動的來源", "unit": "萬元/坪",
              "groups": [group("總變動", change), group("同類房價變動", price_effect),
                         group("新成屋占比變動", mix_effect)]}
-    return chart, [entry]
+    return chart, entries
 
 
 def _reads_floors(model: dict) -> bool:
@@ -499,7 +573,7 @@ def _tree_log(model: dict, base: dict, area: float, rooms: int, kind: str, age: 
     return float(predict_tree_log(model["model"], frame)[0])
 
 
-def _estimate(con, base, query, scopes, chart_scope, extra, model) -> tuple[dict, list[dict]]:
+def _estimate(con, base, query, scopes, chart_scope, extra, model, public) -> tuple[dict, list[dict]]:
     kind = base["kind"]
     area, age = query["area_ping"], query["age_years"]
     floor, total_floors = query["floor"], query["total_floors"]
@@ -572,20 +646,22 @@ ANALYSES = {"summary": _summary, "trend": _trend, "budget": _budget, "by_type": 
             "new_build": _new_build, "estimate": _estimate}
 
 
-def _chart(con, query: dict, place: dict, today: date, *, boundary, years) -> tuple[dict, list[dict]]:
+def _chart(con, query: dict, place: dict, today: date, *, boundary, years, public) -> tuple[dict, list[dict]]:
     """The general chart tool on the analysis connection. Its SQL entries are the chart's own evidence."""
     from app.charts import ChartRequest, create_chart  # local import: charts imports this module
     if query.get("chart") is None:
         raise ValueError("chart analysis needs a chart spec")
     req = ChartRequest.model_validate(query["chart"])
-    chart = create_chart(con, req, query, place, today, boundary=boundary, years=years)
+    chart = create_chart(con, req, query, place, today, boundary=boundary, years=years, public=public)
     # The question log records this digest without logging the question or coordinates.
     chart["revision"] = hashlib.sha256(json.dumps(chart, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()[:12]
     return chart, chart["sql"]
 
 
 def analyze(book: DealBook, points: pl.DataFrame, query: dict, place: dict, today: date,
-            model: dict | None = None, *, boundary=None, years: tuple[int, int] | None = None) -> dict:
+            model: dict | None = None, *, boundary=None, years: tuple[int, int] | None = None,
+            public: bool = False) -> dict:
+    """One analysis around a pin. `public` withholds what fewer than 5 deals support (north-star principle 8)."""
     analysis = query["analysis"]
     if analysis not in ANALYSES and analysis != "chart":
         raise ValueError(f"unknown analysis: {analysis}")
@@ -608,17 +684,17 @@ def analyze(book: DealBook, points: pl.DataFrame, query: dict, place: dict, toda
             scopes[scope] = {"label": labels[scope], "n": n, "located": located, "p25": p25, "median": median,
                              "p75": p75, "total_p25": total_p25, "total_median": total_median,
                              "total_p75": total_p75, "flag": "樣本不足" if n < MIN_SAMPLE_N else None}
-            if last is not None:
+            if last is not None and (n >= MIN_MEDIAN_N or not public):
                 latest.append(last)
         # The fixed total/age charts also keep thin nearby samples. Only the legacy
         # summaries can show the labelled district when no transaction has a point.
-        minimum = 1 if analysis in ("total_hist", "age_price") else MIN_SAMPLE_N
+        minimum = (MIN_MEDIAN_N if public else 1) if analysis in ("total_hist", "age_price") else MIN_SAMPLE_N
         chart_scope = "nearby" if scopes["nearby"]["n"] >= minimum else "district"
         extra: dict[str, Any] = {}  # analysis-specific keys, merged into the result below
         if analysis == "chart":  # same connection as the other results: no second read of the deals
-            chart, entries = _chart(con, query, place, today, boundary=boundary, years=years)
+            chart, entries = _chart(con, query, place, today, boundary=boundary, years=years, public=public)
         else:
-            chart, entries = ANALYSES[analysis](con, base, query, scopes, chart_scope, extra, model)
+            chart, entries = ANALYSES[analysis](con, base, query, scopes, chart_scope, extra, model, public)
         presale_rows, presale_entry = _run(con, "presale", PRESALE, dict(base))
 
     district = scopes["district"]
@@ -645,10 +721,11 @@ def analyze(book: DealBook, points: pl.DataFrame, query: dict, place: dict, toda
 class LiveAnalysis:
     """Per-request analysis over the served Silver build: its deal book and its points (one build, one revision)."""
 
-    def __init__(self, source, boundary, model=None):
+    def __init__(self, source, boundary, model=None, *, public: bool = False):
         self._source = source  # app.silver.SilverSource; tests replace _book, _points and _paths
         self._boundary = boundary
         self._model = model
+        self._public = public  # withhold what fewer than 5 deals support
         self._request = threading.local()  # the build one request reads, so a moving CURRENT cannot mix two builds
 
     def _silver(self):
@@ -694,7 +771,8 @@ class LiveAnalysis:
                 # complete calendar years, needed only by regional comparisons
                 from app.chart_regions import complete_years
                 years = complete_years(*self._paths(), today, query["months"])
-            result = analyze(book, points, query, place, today, self._model, boundary=self._boundary, years=years)
+            result = analyze(book, points, query, place, today, self._model, boundary=self._boundary, years=years,
+                             public=self._public)
             result.update(
                 place={"county": place["county"], "town": place["town"], "longitude": longitude,
                        "latitude": latitude, "x": place["x"], "y": place["y"], "radius_m": int(query["radius_m"])},
@@ -744,7 +822,7 @@ class LiveAnalysis:
                 for day, price, x, y, kind in found if kind != "presale"]
         presale = [{"trade_date": day, "price_wan_ping": price, "x": x, "y": y, "location_group": (round(x), round(y))}
                    for day, price, x, y, kind in found if kind == "presale"]
-        return {**overview(rows, place["x"], place["y"], today, presale), "revision": self._revision()}
+        return {**overview(rows, place["x"], place["y"], today, presale, public=self._public), "revision": self._revision()}
 
 
 def _checked_at(epoch: float | None) -> str | None:
