@@ -4,6 +4,8 @@
     trade, total, area the source columns of the trade date, the total and the building area
     floor              the source column of the floor text (移轉層次 for sales, 租賃層次 for rent); the total is 總樓層數
     vocabulary         the scope of silver_objects / silver_uses that keeps a row (and whether its object has parking)
+    unlabelled_uses    main-use texts that also mean a home in seasons before 107S1 (ROC year 107). The register wrote
+                       them for over a third of the flats sold in 2017 and switched to 住家用 with season 107S1.
     requires_type      the building type must be one of silver_building_types (else the row is out of scope)
     default_type       the type given to a row whose type is not in silver_building_types
     cancellation       a cancellation column is checked
@@ -19,9 +21,10 @@
 {%- set sale = {"trade": "交易年月日", "total": "總價元", "area": "建物移轉總面積平方公尺", "floor": "移轉層次", "vocabulary": "sale",
                 "requires_type": true, "default_type": none, "cancellation": true, "verifies_lease": false,
                 "row_id": "coalesce(CAST(r.source_row_id AS VARCHAR), 'None')", "price": "net_of_parking",
-                "finite_price": true, "signature": "sale"} -%}
+                "finite_price": true, "signature": "sale", "unlabelled_uses": []} -%}
 {%- set resale = sale.copy() -%}
-{%- do resale.update({"input": "sales", "market": "resale", "completion": true, "presale_by_completion": true}) -%}
+{%- do resale.update({"input": "sales", "market": "resale", "completion": true, "presale_by_completion": true,
+                     "unlabelled_uses": ["", "見其他登記事項", "見其它登記事項"]}) -%}
 {%- set presale = sale.copy() -%}
 {%- do presale.update({"input": "presale", "market": "presale", "completion": false, "presale_by_completion": false}) -%}
 {%- set markets = {
@@ -32,7 +35,7 @@
              "vocabulary": "rent", "requires_type": false, "default_type": "other", "cancellation": false,
              "completion": true, "presale_by_completion": false, "verifies_lease": true,
              "row_id": "py_text(CAST(r.source_row_id AS VARCHAR))", "price": "gross_per_ping", "finite_price": false,
-             "signature": "lease"},
+             "signature": "lease", "unlabelled_uses": []},
 } -%}
 {{ return(markets[name]) }}
 {% endmacro %}
@@ -83,7 +86,11 @@
         on o.object = py_text(r."交易標的")
     left join types t on t.label = py_text(r."建物型態")
     where o.object is not null
-      and py_text(r."主要用途") in (select use from uses where scope = '{{ m.vocabulary }}')
+      and (py_text(r."主要用途") in (select use from uses where scope = '{{ m.vocabulary }}')
+           {%- if m.unlabelled_uses %}
+           or (try_cast(regexp_extract(i.path, '/season=([0-9]{3})S[1-4]/', 1) as integer) < 107
+               and py_text(r."主要用途") in ('{{ m.unlabelled_uses | join("', '") }}'))
+           {%- endif %})
       {% if m.requires_type %}and t.code is not null{% endif %}
       and lvr_area(r.source_area_description) in (select county from counties)
 ),

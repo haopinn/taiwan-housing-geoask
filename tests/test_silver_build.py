@@ -476,3 +476,24 @@ def test_main_reports_the_row_counts_of_the_build_in_its_last_line(tmp_path, mon
     monkeypatch.setattr(build_silver, "build", lambda *args: tmp_path)
     assert build_silver.main([]) == 0
     assert json.loads(capsys.readouterr().out.splitlines()[-1]) == {"event": "crawler_run", "deals": 3, "located": 2}
+
+
+def test_unlabelled_main_use_counts_as_a_home_only_before_107s1(tmp_path):
+    """Until season 106S4 the register wrote 見其他登記事項 or nothing for many homes; from 107S1 it wrote 住家用."""
+    _, archives, state, boundary = world(tmp_path)
+    releases = {name: archive.stem for name, archive in zip(CAPTURED, archives)}
+
+    def season(name, code, prefix):
+        path = tmp_path / "seasons" / f"season={code}" / releases[name] / "main.parquet"
+        path.parent.mkdir(parents=True)
+        uses = {"home": "住家用", "other": "見其他登記事項", "variant": "見其它登記事項", "blank": "", "shop": "商業用"}
+        rows = [sale(f"{prefix}-{use}", f"{prefix}-{use}", 主要用途=text) for use, text in uses.items()]
+        rows.append(sale(f"{prefix}-store", f"{prefix}-store", 主要用途="見其他登記事項", 建物型態="店面(店鋪)"))
+        pl.DataFrame([{**r, "source_release_id": releases[name]} for r in rows]).write_parquet(path)
+        return path
+
+    app = build("app", AS_OF, tmp_path / "out-seasons", archives=archives, update_current=False, threads=1, state=state,
+                boundary=boundary, docs=False,
+                sources={"sales": [season("A", "106S4", "old"), season("B", "107S1", "new")], "presale": [], "rent": [],
+                         "history": []})
+    assert set(mart(app, "fct_deals")["record_id"]) == {"old-home", "old-other", "old-variant", "old-blank", "new-home"}
