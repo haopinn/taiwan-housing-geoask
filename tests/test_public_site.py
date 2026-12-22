@@ -138,7 +138,9 @@ def pin_rows(n, year=2025, x=X, price=50.0):
 def test_a_year_or_a_cell_with_four_deals_keeps_its_count_only():
     result = history(pin_rows(4) + pin_rows(5, 2026), X, Y, TODAY, pin_rows(4), public=True)
     assert result["years"][-2] == {"year": 2025, "n": 4, "sites": 4, "mean": None, "lower": None, "upper": None}
-    assert result["years"][-1]["mean"] == 52.0 and result["presale"]["years"][-2]["mean"] is None
+    # The lowest and highest price of a year are each one deal's price.
+    assert result["years"][-1] == {"year": 2026, "n": 5, "sites": 5, "mean": 52.0, "lower": None, "upper": None}
+    assert result["presale"]["years"][-2]["mean"] is None
     assert [f["properties"]["n"] for f in result["points"]["features"]] == [9]
     assert result["latest_trade_date"] == "2026-03-01" and result["presale"]["latest_trade_date"] is None
     assert history(pin_rows(4), X, Y, TODAY, [], public=True)["points"]["features"] == []

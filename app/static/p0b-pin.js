@@ -115,7 +115,7 @@ function drawChart(years, presale) {
     ctx.fillText('預售屋', pad.l + 86, 14);
   }
 
-  // 95% bands: one filled polygon per run of consecutive years that have an interval.
+  // Lowest-to-highest price band: one filled polygon per run of consecutive years that have one.
   ctx.fillStyle = 'rgba(20, 121, 103, 0.18)';
   let start = -1;
   for (let i = 0; i <= n; i += 1) {

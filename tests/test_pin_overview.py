@@ -30,7 +30,7 @@ def test_overview_counts_every_building_type_within_one_kilometre(live):
     years = {row["year"]: row for row in result["years"]}
     assert [row["year"] for row in result["years"]] == list(range(2017, 2027))
     assert (years[2026]["n"], years[2026]["mean"]) == (3, 86.7)                        # 60, 80 and 120
-    assert years[2026]["lower"] is None                                                # fewer than 10 sites
+    assert years[2026]["lower"] is None                                                # fewer than 5 deals
     assert (years[2025]["n"], years[2025]["mean"]) == (1, 50.0)                       # 50, on 2025-12-09
     assert years[2024]["n"] == 0 and years[2024]["mean"] is None
 
@@ -81,12 +81,17 @@ def test_history_starts_in_2017_and_keeps_gaps():
     assert all(row["n"] == 0 and row["mean"] is None for row in years)
 
 
-def test_resale_band_brackets_the_mean_and_presale_has_none():
-    rows = [row(date(2025, 3, 1), float(price), f"site{price}") for price in range(10, 22)]   # 12 sites, mean 15.5
-    result = history(rows, X, Y, date(2026, 12, 14), [row(date(2025, 4, 1), 101.0, "p")])
+@given(st.lists(st.floats(2, 500), min_size=1, max_size=12))
+def test_resale_band_is_the_lowest_and_highest_price_from_five_deals_up(prices):
+    rows = [row(date(2025, 3, 1), price, "one site") for price in prices]
+    result = history(rows, X, Y, date(2026, 12, 14), rows)
     entry = result["years"][-2]
-    assert entry["sites"] == 12 and entry["mean"] == 15.5
-    assert entry["lower"] < entry["mean"] < entry["upper"]
+    if len(prices) < 5:
+        assert entry["lower"] is None and entry["upper"] is None
+    else:
+        assert entry["lower"] == pytest.approx(min(prices), abs=0.051)
+        assert entry["upper"] == pytest.approx(max(prices), abs=0.051)
+        assert entry["lower"] <= entry["mean"] <= entry["upper"]
     assert result["presale"]["years"][-2]["lower"] is None
 
 

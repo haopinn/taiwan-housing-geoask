@@ -49,6 +49,7 @@ body.pin-on #village { display: none; }
 #pin-panel table { font-size: .8rem; }
 .pin-table-scroll { overflow-x: auto; }
 #pin-years th { white-space: nowrap; }
+.no-band :is(th, td):nth-child(5) { display: none; } /* the public site sends no lowest and highest price */
 #pin-summary { margin: .3rem 0; font-size: .85rem; }
 .investigation-marker { inline-size: 22px; block-size: 22px; border-radius: 50%; background: #1f5f9e; border: 3px solid #fff; box-shadow: 0 0 0 2px #1f5f9e; cursor: grab; }
 .deal-hover p, .deal-popup p { margin: .15rem 0 0; }

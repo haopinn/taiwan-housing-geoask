@@ -106,6 +106,7 @@ def test_the_public_page_explains_cells_and_never_offers_single_deals(page, publ
     for gone in ("p0b-deals.js", "成交點", "看明細", "點一下"):
         assert gone in private and gone not in public_page
     assert "成交方格" not in private and "cell-key" not in private
+    assert "最低" in private and "最低" not in public_page.replace("最低–最高（萬元/坪）", "") and "no-band" in public_page
     for text in ("成交方格", "近 36 個月成屋中位數，少於 5 筆的方格不顯示", "歷史描述，非鑑價", "萬元/坪", 'class="cell-key"'):
         assert text in public_page
     key = public_page[public_page.index('class="cell-key"'):]
