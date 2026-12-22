@@ -25,7 +25,7 @@
 ## 常用指令
 
 ```sh
-uv run --locked --all-extras --with pytest python -m pytest -q tests   # 全部測試（需要 extras）；PR 的 CI 會跳過未受影響的 dbt 測試，只改文件時只跑讀文件的測試
+uv run --locked --all-extras --with pytest python -m pytest -q tests   # 全部測試（需要 extras）；PR 只改文件時，CI 只跑讀文件的測試
 uv run --locked python -m scripts.run_lvr_pipeline      # 最新 release：download → Parquet → dbt build
 uv run --locked python -m scripts.build_silver   # Silver build（dbt）；app 讀 CURRENT
 uv run --locked python -m scripts.backfill_lvr_sales    # 季包回補（--start/--end）
@@ -42,5 +42,6 @@ uv run --locked --extra p0b python -m app.p0b           # P0b 私人服務（127
 - 不要在未經使用者同意下啟動、停止或修改 systemd geocoding 服務，或對外部 API 發送批次請求。
 - 特徵與評估要遵守 point-in-time：只用估價日之前已公開的資料。
 - 新模型要在 north-star §3 原則 6 的評估協定下與 baseline 比較後，才能取代 baseline。
-- 新增或修改 dbt 模型時附 data test（`schema.yml` 或 `dbt/tests/`）。CI 經 pytest 的 `test_parquet_dbt_pipeline` 在合成 fixture 上跑 `dbt build`（含 data tests），新模型的 data test 要在這份 fixture 上有資料可測；正式資料不進 Git，其 dbt test 只在本機 `run_lvr_pipeline` 跑。新增會跑 dbt build 的測試檔時，加進 `tests/conftest.py` 的 `DBT_TESTS`；測試會讀 `docs/` 或 `.md` 時，加進 `DOC_TESTS`。
+- 新增或修改 dbt 模型時附 data test（`schema.yml` 或 `dbt/tests/`）。CI 經 pytest 的 `test_parquet_dbt_pipeline` 在合成 fixture 上跑 `dbt build`（含 data tests），新模型的 data test 要在這份 fixture 上有資料可測；正式資料不進 Git，其 dbt test 只在本機 `run_lvr_pipeline` 跑。
+- 測試檔會讀 `docs/` 或 `.md` 時，加進 `tests/conftest.py` 的 `DOC_TESTS`，否則只改文件的 PR 會跳過它。
 - 研究數字要附樣本數、時間窗和評估協定；不要把 PoC 結果寫成一般結論。
