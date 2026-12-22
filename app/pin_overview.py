@@ -5,6 +5,7 @@ import math
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
+import numpy as np
 from pyproj import Transformer
 
 RADIUS_M = 1000.0
@@ -30,8 +31,7 @@ def _year(year: int, rows: list[dict], band: bool) -> dict:
     mean = sum(total[0] for total in totals.values()) / n if n else None
     lower = upper = None
     if band and n >= MIN_BAND_N:
-        prices = [float(row["price_wan_ping"]) for row in rows]
-        lower, upper = _display(min(prices)), _display(max(prices))
+        lower, upper = (_display(v) for v in np.percentile([row["price_wan_ping"] for row in rows], [10, 90]))
     return {"year": year, "n": n, "sites": len(totals), "mean": _display(mean) if mean is not None else None,
             "lower": lower, "upper": upper}
 
@@ -73,7 +73,7 @@ def _range(x0: float, y0: float) -> dict:
 
 def overview(rows: list[dict], x0: float, y0: float, today: date, presale: list[dict]) -> dict:
     """History around a pin without an estimate. Rows: trade_date, price_wan_ping, x, y, location_group.
-    Yearly arithmetic means since 2017; resale carries a lowest-to-highest price band, presale does not.
+    Yearly arithmetic means since 2017; resale carries a P10–P90 price band, presale does not.
     `presale` has the same shape and is reported apart, so the counts above stay existing homes only."""
     start = HISTORY_START
     return {"n": len(rows), "sites": len({row["location_group"] for row in rows}),
