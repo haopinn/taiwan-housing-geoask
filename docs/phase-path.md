@@ -154,6 +154,8 @@ uv run --locked --extra p0b python -m evals.text_to_sql.run_eval --output NEW.js
 
 ## P2-R：事件研究先導（與 P2-P、P2b 平行；⑤；M06；P4，H3）
 
+**狀態：** 已完成，未通過（2026-12-22）。9 件中只有 2 件走勢平行，P3 不加展望欄；見[研究文件](../research/event_study_pilot.md)。
+
 回答前瞻展望的關鍵問題：宣布之後，受影響區是否仍跑贏同縣市其他區？只產研究文件，不碰 app。
 
 - 人工事件表 5–10 件，2020 年後宣布（新廠、科學園區、捷運新線），每件附宣布日與來源。

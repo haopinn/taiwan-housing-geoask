@@ -1,0 +1,15 @@
+event_id,name,type,announced_on,date_basis,county,treated_towns,excluded_towns,date_source,towns_source,status,note
+R1,基隆捷運（南港－八堵）,rail,2019-04-10,行政院核定可行性研究,基隆市|新北市,基隆市:七堵區;暖暖區|新北市:汐止區,,rail_segments NEW-KEELUNG,https://udd.gov.taipei/assets/7xgkepdkey1BM8DzBkqDCo/attachs/座談會傳單.pdf,use,南港區已有捷運，不列受影響區；各縣市分別與同縣市對照
+R2,三鶯線延伸桃園八德,rail,2019-11-13,行政院核定可行性研究,桃園市,桃園市:八德區,平鎮區,rail_segments NEW-SANYING-BADE,https://www.cna.com.tw/news/aloc/202403010296.aspx,use,八德區也在綠線延伸上，只計入較早的本件
+R3,桃園綠線延伸中壢,rail,2020-02-15,行政院核定可行性研究,桃園市,桃園市:中壢區,平鎮區,rail_segments NEW-GREEN-ZHONGLI,https://technews.tw/2020/02/16/taoyuan-mrt-green-line-extending-to-zhongli/,use,平鎮區是否設站未查證，既不當受影響區也不當對照
+R4,臺中捷運藍線,rail,2018-10-03,行政院核定可行性研究,臺中市,臺中市:梧棲區;沙鹿區;龍井區;西屯區;西區;北區;中區;東區,,rail_segments NEW-TAICHUNG-BLUE,https://www.rdec.taichung.gov.tw/media/670859/1100423-4-4臺中市捷運藍線綜合規劃及捷運橘線可行性評估專案報告-交通局-含補充資料.pdf,use,
+R5,臺南捷運第一期藍線,rail,2018-12-28,行政院核定可行性研究,臺南市,臺南市:永康區;東區;仁德區,,rail_segments NEW-TAINAN-BLUE-1,https://udn.com/news/story/7326/9601927,use,
+R6,高雄捷運黃線,rail,2019-05-24,行政院核定可行性研究,高雄市,高雄市:三民區;新興區;苓雅區;前鎮區;鳳山區;鳥松區,,rail_segments NEW-KAOHSIUNG-YELLOW,https://mtbu.kcg.gov.tw/uploads/files/1091028_黃線綜規鳳山區說明會簡報-V2說明會版.pdf,use,
+R7,高雄捷運小港林園線,rail,2021-12-17,行政院核定可行性研究,高雄市,高雄市:小港區;林園區,,rail_segments NEW-XIAOGANG-LINYUAN,https://www.cna.com.tw/news/ahel/202209230322.aspx,use,
+F1,台積電高雄廠,fab,2021-11-09,台積電董事會後首次證實,高雄市,高雄市:楠梓區,,https://finance.technews.tw/2021/11/13/south-taiwan-semiconductor-s/,https://finance.technews.tw/2021/11/13/south-taiwan-semiconductor-s/,use,公告前已有約三個月傳聞
+F2,中科台中園區擴建二期,park,2022-02-14,科技部新聞稿（行政院 2022-01-22 核定）,臺中市,臺中市:西屯區;大雅區,,https://technews.tw/2022/02/14/tsmc-2nm-plant/,https://technews.tw/2022/02/14/tsmc-2nm-plant/,use,西屯區也受 R4 影響，兩件事件窗重疊
+X1,屏東科學園區,park,2021-01-10,行政院長視察時宣布,屏東縣,屏東縣:屏東市,,https://www.ey.gov.tw/Page/9277F759E41CCD91/42e14c47-0e18-45b3-87e6-f9630d83f74e,同左,excluded,同縣沒有任何對照區在 21 季中有 17 季 n≥20；同時宣布高鐵南延
+X2,嘉義科學園區,park,2020-12-19,行政院長宣布設立（2021-09-05 定址太保）,嘉義縣,嘉義縣:太保市,,https://www.ey.gov.tw/Page/9277F759E41CCD91/a8a09fee-a46a-48da-b717-5a0f68223c55,同左,excluded,同縣沒有對照區樣本足夠；12 月 19 日只見於搜尋摘要
+X3,橋頭科學園區,park,2018-07-10,行政院宣布啟動,高雄市,高雄市:橋頭區,,https://www.nownews.com/news/2786366,同左,excluded,宣布前 8 季起於 2016Q3，早於可用資料（2016Q4）
+X4,竹科寶山二期,park,,未找到首次宣布日,新竹縣,新竹縣:寶山鄉,,,,excluded,寶山鄉每季成交中位數 3 筆，樣本不足
+X5,龍潭園區三期,park,,未找到首次官方宣布日,桃園市,桃園市:龍潭區,,https://www.bnext.com.tw/article/72356/tsmc-1nanometer,同左,excluded,無法查證宣布日
