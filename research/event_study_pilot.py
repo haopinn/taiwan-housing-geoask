@@ -175,6 +175,15 @@ def run(deals: pl.DataFrame, events: list[Event]) -> dict:
             "leave_one_out": {r["event_id"]: verdict([o for o in results if o is not r]) for r in results}}
 
 
+def rounded(value):
+    """Threaded sums differ in the last bits between runs; six decimals make the file reproducible."""
+    if isinstance(value, dict):
+        return {k: rounded(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [rounded(v) for v in value]
+    return round(value, 6) if isinstance(value, float) else value
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--build", type=Path, required=True, help="Silver build with the 2017 main-use fix")
@@ -192,7 +201,7 @@ def main() -> None:
     report["plan_approval_dates"] = run(deals, [replace(e, day=plan.get(e.event_id, e.day)) for e in events])
     if args.build_unfixed:
         report["without_main_use_fix"] = run(load_deals(args.build_unfixed), events)
-    args.output.write_text(json.dumps(report, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    args.output.write_text(json.dumps(rounded(report), ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
