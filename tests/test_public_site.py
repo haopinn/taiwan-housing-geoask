@@ -138,8 +138,7 @@ def pin_rows(n, year=2025, x=X, price=50.0):
 def test_a_year_or_a_cell_with_four_deals_keeps_its_count_only():
     result = history(pin_rows(4) + pin_rows(5, 2026), X, Y, TODAY, pin_rows(4), public=True)
     assert result["years"][-2] == {"year": 2025, "n": 4, "sites": 4, "mean": None, "lower": None, "upper": None}
-    # The lowest and highest price of a year are each one deal's price.
-    assert result["years"][-1] == {"year": 2026, "n": 5, "sites": 5, "mean": 52.0, "lower": None, "upper": None}
+    assert result["years"][-1] == {"year": 2026, "n": 5, "sites": 5, "mean": 52.0, "lower": 50.0, "upper": 54.0}
     assert result["presale"]["years"][-2]["mean"] is None
     assert [f["properties"]["n"] for f in result["points"]["features"]] == [9]
     assert result["latest_trade_date"] == "2026-03-01" and result["presale"]["latest_trade_date"] is None
@@ -291,7 +290,12 @@ def leaks(responses, bait):
     for name, response in responses.items():
         if response.status_code != 200:
             continue
-        values = list(numbers(response.json()))
+        body = response.json()
+        if name == "pin":  # the user counts the yearly lowest and highest price (n >= 5) as aggregates
+            for year in body["years"]:
+                assert year["n"] >= 5 or year["lower"] is year["upper"] is None
+                year.pop("lower"), year.pop("upper")
+        values = list(numbers(body))
         text = response.text
         found += [(name, "address")] * (BAIT_ROAD in text)
         found += [(name, "total")] * any(abs(v - BAIT_WAN) < 1 or abs(v - BAIT_WAN * 10000) < 1 for v in values)

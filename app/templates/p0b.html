@@ -112,11 +112,11 @@
     <section id="pin-overview" aria-label="落釘範圍成交摘要" hidden>
       <p id="pin-summary" role="status" aria-live="polite"></p>
       <figure>
-        <canvas id="pin-chart" width="640" height="320" role="img" aria-label="落釘範圍年度平均單價走勢，成屋與預售屋{% if not public %}，成屋含最低到最高單價{% endif %}"></canvas>
-        <figcaption>實線為成屋、虛線為預售屋，分別計算每年每坪成交單價的算術平均。{% if public %}當年不到 5 筆不顯示平均。{% else %}色帶為成屋當年最低到最高的成交單價，當年不到 5 筆不顯示。{% endif %}預售屋按簽約日計。</figcaption>
+        <canvas id="pin-chart" width="640" height="320" role="img" aria-label="落釘範圍年度平均單價走勢，成屋與預售屋，成屋含最低到最高單價"></canvas>
+        <figcaption>實線為成屋、虛線為預售屋，分別計算每年每坪成交單價的算術平均。色帶為成屋當年最低到最高的成交單價，當年不到 5 筆不顯示。預售屋按簽約日計。</figcaption>
       </figure>
       <div class="pin-table-scroll">
-        <table{% if public %} class="no-band"{% endif %}>
+        <table>
           <caption>落釘範圍年度統計</caption>
           <thead><tr><th scope="col">年度</th><th scope="col">n</th><th scope="col">位置數</th><th scope="col">平均數（萬元/坪）</th><th scope="col">最低–最高（萬元/坪）</th><th scope="col">預售 n</th><th scope="col">預售平均數（萬元/坪）</th></tr></thead>
           <tbody id="pin-years"></tbody>

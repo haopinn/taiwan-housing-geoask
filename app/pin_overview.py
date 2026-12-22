@@ -84,13 +84,12 @@ def overview(rows: list[dict], x0: float, y0: float, today: date, presale: list[
     """History around a pin without an estimate. Rows: trade_date, price_wan_ping, x, y, location_group.
     Yearly arithmetic means since 2017; resale carries a lowest-to-highest price band, presale does not.
     `presale` has the same shape and is reported apart, so the counts above stay existing homes only.
-    `public` keeps every count but withholds values from fewer than 5 deals, the band (each end is the price of one
-    deal), and uses 500 m cells."""
+    `public` keeps every count but withholds values from fewer than 5 deals and uses 500 m cells."""
     start = HISTORY_START
     return {"n": len(rows), "sites": len({row["location_group"] for row in rows}),
             "latest_trade_date": _latest(rows, public),
             "points": _points(rows, public), "range": _range(x0, y0),
-            "years": _years(start, today, rows, band=not public, public=public),
+            "years": _years(start, today, rows, band=True, public=public),
             "presale": {"n": len(presale),
                         "latest_trade_date": _latest(presale, public),
                         "years": _years(start, today, presale, band=False, public=public)}}
