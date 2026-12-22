@@ -5,15 +5,12 @@ import math
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
-import numpy as np
 from pyproj import Transformer
 
 RADIUS_M = 1000.0
 HISTORY_START = date(2017, 1, 1)
 CELL_M = 100.0
-MIN_BAND_SITES = 10
-DRAWS = 400
-SEED = 20261206
+MIN_BAND_N = 5  # north-star principle 8: no statistic from fewer deals
 RING_POINTS = 64
 TO_4326 = Transformer.from_crs(3826, 4326, always_xy=True)
 
@@ -21,15 +18,6 @@ TO_4326 = Transformer.from_crs(3826, 4326, always_xy=True)
 def _display(value: float) -> float:
     """Round only for display: one decimal, half up."""
     return float(Decimal(repr(float(value))).quantize(Decimal("0.1"), ROUND_HALF_UP))
-
-
-def _mean_band(sums: np.ndarray, counts: np.ndarray, seed: int) -> tuple[float, float]:
-    """Resample locations and weight each sampled location by its transaction count."""
-    rng = np.random.default_rng(seed)
-    picks = rng.integers(0, len(sums), size=(DRAWS, len(sums)))
-    means = sums[picks].sum(axis=1) / counts[picks].sum(axis=1)
-    lower, upper = np.percentile(means, [2.5, 97.5])
-    return float(lower), float(upper)
 
 
 def _year(year: int, rows: list[dict], band: bool) -> dict:
@@ -41,9 +29,9 @@ def _year(year: int, rows: list[dict], band: bool) -> dict:
     n = len(rows)
     mean = sum(total[0] for total in totals.values()) / n if n else None
     lower = upper = None
-    if band and len(totals) >= MIN_BAND_SITES:
-        sums, counts = (np.array(column, dtype=float) for column in zip(*totals.values()))
-        lower, upper = (_display(v) for v in _mean_band(sums, counts, SEED))
+    if band and n >= MIN_BAND_N:
+        prices = [float(row["price_wan_ping"]) for row in rows]
+        lower, upper = _display(min(prices)), _display(max(prices))
     return {"year": year, "n": n, "sites": len(totals), "mean": _display(mean) if mean is not None else None,
             "lower": lower, "upper": upper}
 
@@ -85,7 +73,7 @@ def _range(x0: float, y0: float) -> dict:
 
 def overview(rows: list[dict], x0: float, y0: float, today: date, presale: list[dict]) -> dict:
     """History around a pin without an estimate. Rows: trade_date, price_wan_ping, x, y, location_group.
-    Yearly arithmetic means since 2017; resale carries a 95% band, presale does not.
+    Yearly arithmetic means since 2017; resale carries a lowest-to-highest price band, presale does not.
     `presale` has the same shape and is reported apart, so the counts above stay existing homes only."""
     start = HISTORY_START
     return {"n": len(rows), "sites": len({row["location_group"] for row in rows}),
