@@ -64,12 +64,12 @@ class Served:
         return self.build
 
 
-def live_world(tmp_path: Path, rows=None):
+def live_world(tmp_path: Path, rows=None, public=False):
     """Village A holds the first four prices of 2024; the returned holder can publish another build."""
     prepared = load_boundary(boundary(tmp_path / "boundary"))
     rows = rows if rows is not None else [located(i + 1, P_V1, price) for i, price in enumerate(PRICES[:4])]
     served = Served(silver("build-1", rows))
-    return prepared, SilverMap(served, prepared), served
+    return prepared, SilverMap(served, prepared, public=public), served
 
 
 @pytest.fixture
@@ -196,7 +196,7 @@ def test_unknown_village_and_bad_requests_are_explicit(tmp_path, clock):
 
 
 def test_public_origin_allows_only_that_host_and_origin(tmp_path, clock):
-    boundary, source, _ = live_world(tmp_path)
+    boundary, source, _ = live_world(tmp_path, public=True)
     chat = {"village_code": A, "question_id": "count"}
     public = {"Origin": "https://demo.example.test"}
     # A tunnel forwards plain http to loopback while the browser sends the https origin.
@@ -276,7 +276,7 @@ PIN_BODY = {"market": "resale", "longitude": 121.5654, "latitude": 25.033}
 
 
 def test_legacy_pin_investigation_route_is_gone(tmp_path, clock):
-    boundary, source, _ = live_world(tmp_path)
+    boundary, source, _ = live_world(tmp_path, public=True)
     public = {"Origin": "https://demo.example.test"}
     with TestClient(create_app(source, boundary, FakeClassifier()), base_url=ORIGIN["Origin"]) as browser:
         assert browser.post("/api/pin-investigation", headers=ORIGIN, json=PIN_BODY).status_code == 404

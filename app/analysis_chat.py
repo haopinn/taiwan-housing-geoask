@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydantic_ai import capture_run_messages
 from pydantic_ai.messages import ModelMessagesTypeAdapter
 
-from app.analysis_query import HISTORY_PERIOD, KIND_ANALYSES
+from app.analysis_query import GROUPED_NOTE, HISTORY_PERIOD, KIND_ANALYSES
 from app.chat_trace import ChatTrace
 from app.charts import AREA_SCOPES, area_metrics
 from app.llm import MODEL, pi_classify, schema_json
@@ -469,9 +469,15 @@ def chart_num(value: float) -> str:
     return fmt(round(value, 2))
 
 
+# Keyed by whether every withheld group has fewer than 5 deals; otherwise one is withheld to protect the other.
+HIDDEN_BINS = {True: "各組都少於 5 筆。", False: "各組筆數都不顯示，以免推算出少於 5 筆的分組。"}
+
+
 def chart_finding(chart: dict) -> str:
     """Describes the rows the chart shows; every number is a row value, never computed here."""
     rows = [row for row in chart["rows"] if row["y"] is not None]
+    if not rows and chart["kind"] == "hist" and chart["rows"]:
+        return HIDDEN_BINS[all(row["few"] for row in chart["rows"])]
     if not rows and chart["kind"] != "scatter":
         return "這個範圍沒有可顯示的統計值。"
     unit = chart["y_unit"]
@@ -495,12 +501,16 @@ def chart_finding(chart: dict) -> str:
         return "；".join(f"{r['x']} {TYPE_NAMES.get(r['color'], r['color'] or '')} {chart_num(r['y'])}{unit}" for r in rows) + "。"
     if chart["kind"] == "hist":
         top = max(rows, key=lambda row: row["n"])
+        if not top["n"]:  # the public site withholds groups under 5 deals
+            return HIDDEN_BINS[all(row["few"] for row in chart["rows"] if row["n"] is None)]
         share = f"{chart_num(top['y'])}%" if chart["percent"] else f"{fmt(top['n'])} 件"
         return f"最多的區間是 {top['x']}（{share}）。"
     if chart.get("estimate"):
         unit = "方格" if chart["scope"] == "nearby" else "行政區"
         return f"每點代表一個{unit}。租售樣本不同，區域毛租金報酬率僅供初篩。"
-    return "每點代表一筆交易。"
+    if chart["n"] and not rows:  # public site only: a private scatter draws every deal
+        return "不足 5 筆，不畫散點。"
+    return f"{GROUPED_NOTE}。" if any(row["n"] > 1 for row in rows) else "每點代表一筆交易。"
 
 
 def chart_count(chart: dict) -> str:

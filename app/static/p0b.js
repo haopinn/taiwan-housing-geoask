@@ -21,6 +21,10 @@ const taiwanView = {
 };
 
 let latestPoints = EMPTY;
+let latestCells = EMPTY;
+let latestCentres = EMPTY;
+let cellMode = false;
+let cellPopup = null;
 let nationalCount = 0;
 let map = null;
 let version = 0;
@@ -69,6 +73,12 @@ function highlight(code) {
 }
 
 function showNational() {
+  if (cellMode) {
+    statusNode.textContent = nationalCount
+      ? `近 36 個月 ${medianText(nationalCount)} 筆成交（少於 5 筆的方格不計）`
+      : '目前沒有可顯示的成交方格。';
+    return;
+  }
   statusNode.textContent = nationalCount
     ? `${medianText(nationalCount)} 筆已定位成交`
     : '目前沒有已定位的成交點。';
@@ -79,10 +89,34 @@ function setPoints(points) {
   map?.getSource('transactions')?.setData(points);
 }
 
-// Replaces the nationwide points only; the viewport, layers and selection state are kept.
+function setCells(cells, centres) {
+  latestCells = cells;
+  latestCentres = centres;
+  map?.getSource('cells')?.setData(cells);
+  map?.getSource('cell-centres')?.setData(centres);
+}
+
+// One centre per cell, carrying its count; the map clusters these, so the polygons stay untouched.
+const cellCentres = (cells) => ({
+  type: 'FeatureCollection',
+  features: cells.features.map(({ properties: { n, lon, lat } }) => ({
+    type: 'Feature',
+    properties: { n },
+    geometry: { type: 'Point', coordinates: [lon, lat] },
+  })),
+});
+
+// Replaces the nationwide data only; the viewport, layers and selection state are kept.
 function applyOverview(overview) {
   nationalCount = overview.count;
-  setPoints(overview.points);
+  cellMode = 'cells' in overview;
+  if (cellMode) {
+    setPoints(EMPTY);
+    setCells(overview.cells, cellCentres(overview.cells));
+  } else {
+    setPoints(overview.points);
+    setCells(EMPTY, EMPTY);
+  }
   if (!current && !scopeRequest) showNational();
 }
 
@@ -235,6 +269,17 @@ async function refreshVillages() {
   }
 }
 
+function cellPopupContent({ n, median }) {
+  const box = document.createElement('div');
+  box.className = 'cell-popup';
+  for (const text of [`此方格 ${n} 筆成交`, `中位數 ${medianText(median)} 萬元/坪`, '近 36 個月，500 公尺方格。歷史描述，非鑑價。']) {
+    const line = document.createElement('p');
+    line.textContent = text;
+    box.append(line);
+  }
+  return box;
+}
+
 function buildMap() {
   try {
     map = new maplibregl.Map({
@@ -255,6 +300,9 @@ function buildMap() {
           },
           villages: { type: 'geojson', data: EMPTY },
           transactions: { type: 'geojson', data: latestPoints, cluster: true, clusterRadius: 44, clusterMaxZoom: 17 },
+          cells: { type: 'geojson', data: latestCells },
+          'cell-centres': { type: 'geojson', data: latestCentres, cluster: true, clusterRadius: 44, clusterMaxZoom: 11,
+            clusterProperties: { n: ['+', ['get', 'n']] } },
         },
         layers: [
           { id: 'canvas', type: 'background', paint: { 'background-color': '#e7efe9' } },
@@ -264,6 +312,13 @@ function buildMap() {
           } },
           { id: 'village-line', source: 'villages', type: 'line', paint: {
             'line-color': '#285d4f', 'line-width': 1,
+          } },
+          { id: 'cell-fill', source: 'cells', type: 'fill', minzoom: 12, paint: {
+            'fill-color': ['step', ['get', 'median'], '#b9aef2', 20, '#9a86ea', 30, '#7a5fe0', 50, '#5b3cc0', 80, '#3a2382'],
+            'fill-opacity': 0.6,
+          } },
+          { id: 'cell-line', source: 'cells', type: 'line', minzoom: 12, paint: {
+            'line-color': '#fff', 'line-width': 1,
           } },
           { id: 'village-selected', source: 'villages', type: 'fill', filter: ['==', ['get', 'village_code'], ''], paint: {
             'fill-color': '#b8571f', 'fill-opacity': 0.3,
@@ -291,6 +346,19 @@ function buildMap() {
             'text-allow-overlap': true,
             'text-ignore-placement': true,
           }, paint: { 'text-color': '#fff' } },
+          { id: 'cell-circles', source: 'cell-centres', type: 'circle', maxzoom: 12, paint: {
+            'circle-color': ['step', ['get', 'n'], '#147967', 100, '#145c58', 1000, '#173d4a'],
+            'circle-radius': ['step', ['get', 'n'], 14, 100, 19, 1000, 25],
+            'circle-stroke-color': '#fff',
+            'circle-stroke-width': 2,
+          } },
+          { id: 'cell-circle-count', source: 'cell-centres', type: 'symbol', maxzoom: 12, layout: {
+            'text-field': ['to-string', ['get', 'n']],
+            'text-font': ['Arial Bold'],
+            'text-size': 13,
+            'text-allow-overlap': true,
+            'text-ignore-placement': true,
+          }, paint: { 'text-color': '#fff' } },
         ],
       },
     });
@@ -300,20 +368,33 @@ function buildMap() {
       const density = layerControls.querySelector('[value="density"]');
       const densityKey = layerControls.querySelector('#density-key');
       const source = map.getSource('transactions');
+      const centres = map.getSource('cell-centres');
+      const cellKey = layerControls.querySelector('.cell-key');
       setPoints(latestPoints);
+      setCells(latestCells, latestCentres);
       const showPoints = () => {
         const overlay = Boolean(window.backtestResiduals?.isActive());
         points.disabled = overlay;
         density.disabled = overlay;
         densityKey.hidden = overlay;
+        if (cellKey) cellKey.hidden = overlay;
         villagePicker.disabled = overlay;
         hint.textContent = overlay ? '點選著色行政區查看誤差' : '放大後點選村里';
         map.setLayoutProperty('transactions', 'visibility', points.checked && !overlay ? 'visible' : 'none');
         for (const layer of ['clusters', 'cluster-count']) {
           map.setLayoutProperty(layer, 'visibility', overlay ? 'none' : 'visible');
         }
+        for (const layer of ['cell-fill', 'cell-line']) {
+          map.setLayoutProperty(layer, 'visibility', points.checked && !overlay ? 'visible' : 'none');
+        }
+        for (const layer of ['cell-circles', 'cell-circle-count']) {
+          map.setLayoutProperty(layer, 'visibility', density.checked && !overlay ? 'visible' : 'none');
+        }
       };
-      const groupPoints = () => source.setClusterOptions({ cluster: density.checked });
+      const groupPoints = () => {
+        source.setClusterOptions({ cluster: density.checked });
+        showPoints();
+      };
       showPoints();
       if (!density.checked) groupPoints();
       points.addEventListener('change', showPoints);
@@ -332,13 +413,36 @@ function buildMap() {
           // A zoom or layer change can discard a cluster during lookup.
         }
       });
+      map.on('click', 'cell-circles', async (event) => {
+        if (window.pinInvestigation?.isActive()) return;
+        const circle = event.features?.[0];
+        if (!circle) return;
+        if (!('cluster_id' in circle.properties)) {
+          map.easeTo({ center: circle.geometry.coordinates, zoom: 13 });
+          return;
+        }
+        try {
+          const zoom = await centres.getClusterExpansionZoom(circle.properties.cluster_id);
+          map.easeTo({ center: circle.geometry.coordinates, zoom });
+        } catch {
+          // A zoom or layer change can discard a cluster during lookup.
+        }
+      });
+      map.on('click', 'cell-fill', (event) => {
+        if (window.pinInvestigation?.isActive() || window.backtestResiduals?.isActive()) return;
+        const cell = event.features?.[0];
+        if (!cell) return;
+        cellPopup ??= new maplibregl.Popup({ maxWidth: '260px' });
+        cellPopup.setLngLat(event.lngLat).setDOMContent(cellPopupContent(cell.properties));
+        if (!cellPopup.isOpen()) cellPopup.addTo(map);
+      });
       map.on('click', 'village-fill', (event) => {
         if (window.pinInvestigation?.isActive() || window.backtestResiduals?.isActive()) return;
-        if (map.queryRenderedFeatures(event.point, { layers: ['clusters', 'transactions'] }).length) return;
+        if (map.queryRenderedFeatures(event.point, { layers: ['clusters', 'transactions', 'cell-fill', 'cell-circles'] }).length) return;
         const code = event.features?.[0]?.properties?.village_code;
         if (typeof code === 'string') selectVillage(code);
       });
-      for (const layer of ['clusters', 'village-fill', 'transactions']) {
+      for (const layer of ['clusters', 'village-fill', 'transactions', 'cell-fill', 'cell-circles']) {
         map.on('mouseenter', layer, () => { map.getCanvas().style.cursor = 'pointer'; });
         map.on('mouseleave', layer, () => {
           map.getCanvas().style.cursor = window.pinInvestigation?.isActive() ? 'crosshair' : '';
