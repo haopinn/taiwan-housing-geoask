@@ -39,7 +39,7 @@ seeds:
       silver_counties:
         +column_types: {county: varchar}
       silver_special_notes:
-        +column_types: {note: varchar}
+        +column_types: {note: varchar, role: varchar}
       silver_price_ranges:
         +column_types: {kind: varchar, low: double, high: double}
       silver_cancel_none:

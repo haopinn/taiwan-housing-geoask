@@ -1,6 +1,7 @@
 """Acceptance tests for app.analysis_query. Expected values are worked out by hand."""
 import hashlib
 import json
+import tempfile
 from contextlib import closing
 from dataclasses import replace
 from datetime import date, timedelta
@@ -322,23 +323,53 @@ def test_special_deals_and_impossible_prices_never_enter_the_book(tmp_path):
         ("resale", "臺北市", "信義區", "highrise", date(2026, 8, 1))}
 
 
+SEED = pl.read_csv(Path(__file__).resolve().parents[1] / "dbt/seeds/silver/silver_special_notes.csv")
+ROLES = {role: tuple(SEED.filter(pl.col("role") == role)["note"]) for role in SEED["role"].unique(maintain_order=True)}
+
+
 def test_the_special_notes_are_the_approved_list():
-    seed = Path(__file__).resolve().parents[1] / "dbt/seeds/silver/silver_special_notes.csv"
-    assert tuple(seed.read_text(encoding="utf-8").split()[1:]) == (
-        "特殊關係", "親友", "親屬", "親等", "急買急賣", "債權", "債務", "抵償", "瑕疵", "漏水", "海砂",
-        "輻射", "非自然", "標讓售", "標售", "合建", "建商與地主", "都更", "未登記建物", "持分", "贈與", "部分範圍")
+    assert ROLES == {
+        "special": (
+            "特殊關係", "親友", "親屬", "親等", "債權", "債務", "抵償", "瑕疵", "漏水", "海砂",
+            "輻射", "非自然", "標讓售", "標售", "合建", "建商與地主", "都更", "未登記建物", "持分", "贈與", "部分範圍",
+            "朋友", "凶宅", "事故屋", "民情風俗", "法拍", "拍定", "急售", "急賣",
+            "向政府機關承購", "向政府機關申購", "國防部"),
+        "kin": ("等親", "親戚", "親人", "兄弟", "姊妹", "姐妹", "兄妹", "姊弟", "姐弟", "父子", "母子", "父女", "母女"),
+        "transfer": ("讓渡", "讓與", "原價轉讓", "平轉")}
 
 
 NOTES = [("含贈與之交易", False), ("本案有漏水情形", False), ("含未登記建物；", False),
-         ("其他增建；", True), ("頂樓加蓋；", True), ("夫妻共同購買", True), (None, True)]
+         ("二等親買賣", False), ("本案為親戚間買賣陽台外推；", False), ("兄弟間買賣", False), ("母女間過戶", False),
+         ("朋友間買賣", False), ("陽台外推；受民情風俗因素影響；", False), ("凶宅", False), ("法拍後買回", False),
+         ("賣方因故急售", False), ("向政府機關承購之案件。；", False), ("向政府機關申購之案件。", False),
+         ("國防部眷村改建配售案件", False),
+         ("母女讓渡，原價轉讓。", True), ("二等親平轉預售屋", True), ("父女間之讓與", True),   # a presale contract handed on
+         ("母子讓渡，含漏水瑕疵", False), ("親友間讓渡", False), ("朋友間讓渡", False),            # another keyword still decides
+         ("其他增建；", True), ("頂樓加蓋；", True), ("夫妻共同購買", True), (None, True),
+         ("夫妻換約。預售屋、或土地及建物分件登記案件；", True), ("承租人購買", True), ("股東間買賣", True),
+         ("陽台外推；其他增建；", True)]
 
 
 def test_a_note_decides_whether_a_deal_is_ordinary(tmp_path):
-    """One build for every note: each deal's total names it (10,000 萬 times its position)."""
-    rows = [source_row(str(i), f"N{i}", **{"備註": note, "總價元": str((i + 1) * 10_000_000)})
+    """One build for every note: each deal's total names it (500 萬 times its position)."""
+    rows = [source_row(str(i), f"N{i}", **{"備註": note, "總價元": str((i + 1) * 5_000_000)})
             for i, (note, _kept) in enumerate(NOTES)]
     kept = set(silver_book(*write_batches(tmp_path, [rows]), TODAY).deals["total_wan"])
-    assert kept == {(i + 1) * 1000.0 for i, (_note, ordinary) in enumerate(NOTES) if ordinary}
+    assert kept == {(i + 1) * 500.0 for i, (_note, ordinary) in enumerate(NOTES) if ordinary}
+
+
+SPECIAL_NOTES = ROLES["special"] + ROLES["kin"]
+AROUND = st.text(st.characters(exclude_categories=["Cs", "Cc"]), max_size=8)
+
+
+@settings(deadline=None, max_examples=2)   # each example is a dbt build that tries every keyword three times
+@given(st.lists(st.tuples(AROUND, AROUND), min_size=3 * len(SPECIAL_NOTES), max_size=3 * len(SPECIAL_NOTES)))
+def test_a_keyword_leaves_the_deal_out_whatever_stands_around_it(around):
+    rows = [source_row(str(i), f"N{i}", **{"備註": before + note + after})
+            for i, (note, (before, after)) in enumerate(zip(SPECIAL_NOTES * 3, around))]
+    with tempfile.TemporaryDirectory() as directory:
+        loaded = silver_book(*write_batches(Path(directory), [rows + [source_row("999", "KEEP")]]), TODAY)
+    assert loaded.deals.height == 1 and loaded.excluded["reason"].to_list() == ["special"] * len(rows)
 
 
 def test_a_release_without_notes_is_refused(tmp_path):

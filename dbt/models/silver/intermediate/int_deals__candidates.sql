@@ -7,7 +7,13 @@ uses as (select * from {{ ref('silver_uses') }}),
 types as (select * from {{ ref('silver_building_types') }}),
 counties as (select county from {{ ref('silver_counties') }}),
 cancel_none as (select value from {{ ref('silver_cancel_none') }}),
-notes as (select list(note) as notes from {{ ref('silver_special_notes') }}),
+-- special: always leaves the deal out. kin: leaves it out unless a transfer word says a presale contract was handed on
+-- at its own price, which is a market price.
+notes as (
+    select list(note) filter (where role = 'special') as special, list(note) filter (where role = 'kin') as kin,
+        list(note) filter (where role = 'transfer') as transfer
+    from {{ ref('silver_special_notes') }}
+),
 
 {{ deal_candidates('resale') }},
 
