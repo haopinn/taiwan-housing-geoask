@@ -2,7 +2,8 @@
 
 Every number comes from parameterised DuckDB SQL over the same SCOPED population the analysis uses.
 Formulas are parsed into a small fixed tree; request text is never executed and never pasted into SQL.
-Summary values need at least MIN_MEDIAN_N deals; individual points and bin counts are never suppressed.
+Summary values need at least MIN_MEDIAN_N deals. Individual points and bin counts are shown as they are, except with
+`public`: then a scatter shows medians of groups and thin bins are withheld (north-star principle 8).
 """
 from __future__ import annotations
 
@@ -15,11 +16,14 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
 from app.analysis_query import (
+    GROUPED_NOTE,
     MIN_MEDIAN_N,
     MIN_SAMPLE_N,
     SCOPED,
     TYPE_LABELS,
     TYPE_ORDER,
+    grouped_points,
+    hide_bins,
     period_start,
     _nearby_label,
 )
@@ -501,7 +505,7 @@ def _num(value: float) -> str:
 
 
 def _hist(con, req: ChartRequest, market: str, params: dict[str, Any], labels: dict[str, str],
-          warnings: list[str]) -> dict:
+          warnings: list[str], public: bool) -> dict:
     expr, unit, x_label = _axis(req.x, market, params)
     width = req.bin_width
     if width is None:
@@ -529,6 +533,14 @@ GROUP BY b"""
             n = counts.get(b, 0)
             y = round(n / total * 100, 1) if req.percent else n
             rows.append({"x": f"{_num(lo)}–{_num(hi)}", "from": lo, "to": hi, "y": y, "n": n, "color": None})
+    if public:
+        default = DEFAULT_BIN.get(req.x) if market not in ("rent", "rent_reported") else None
+        thin = sum(row["n"] for row in rows if row["n"] < MIN_MEDIAN_N)
+        if thin * 2 > total and (default is None or width < default):  # narrow bins would locate single deals
+            raise ValueError(f"分組太細，多數成交落在不足 {MIN_MEDIAN_N} 筆的分組，請加大 bin_width。")
+        rows = hide_bins(rows, ("n", "y"))
+        if any("few" in row for row in rows):
+            warnings.append(f"少於 {MIN_MEDIAN_N} 筆的分組不顯示筆數；只有一組時，另一組也不顯示，以免推算。")
     if total and total < MIN_SAMPLE_N:
         warnings.append(f"樣本偏少（n={total}<20），僅供參考。")
     return {"rows": rows, "n": total, "missing": missing, "sql": [entry], "x_label": x_label,
@@ -538,7 +550,7 @@ GROUP BY b"""
 
 
 def _scatter(con, req: ChartRequest, market: str, params: dict[str, Any], labels: dict[str, str],
-             warnings: list[str]) -> dict:
+             warnings: list[str], public: bool) -> dict:
     xs, x_unit, x_label = _axis(req.x, market, params)
     ys, y_unit, y_label = _axis(req.y, market, params)
     color_sql = COLOR_SQL[req.color] if req.color else "NULL"
@@ -548,20 +560,26 @@ SELECT count(*) AS total, count(*) FILTER (WHERE ok) AS valid
 FROM (SELECT ({xs}) IS NOT NULL AND ({ys}) IS NOT NULL AS ok {from_where})"""
     stats, stats_entry = _run(con, "scatter_count", stats_sql, params)
     total, valid = stats[0]
-    points_sql = f"""{SCOPED}
+    if public:
+        points_sql = SCOPED + grouped_points(xs, ys, color_sql, "s.deal_id",
+                                             f"{from_where} AND ({xs}) IS NOT NULL AND ({ys}) IS NOT NULL")
+    else:
+        points_sql = f"""{SCOPED}
 SELECT {xs} AS x, {ys} AS y, {color_sql} AS color
 {from_where} AND ({xs}) IS NOT NULL AND ({ys}) IS NOT NULL
 ORDER BY hash(s.deal_id), s.deal_id
 LIMIT {SCATTER_CAP}"""
     found, points_entry = _run(con, "scatter_points", points_sql, params)
-    if valid > SCATTER_CAP:
+    if valid > SCATTER_CAP and not public:
         warnings.append(f"散點僅列 {SCATTER_CAP} 筆（依固定雜湊排序取樣）；統計與筆數以全部 {valid} 筆計。")
     if 0 < valid < MIN_SAMPLE_N:
         warnings.append(f"樣本偏少（n={valid}<20），僅供參考。")
-    rows = [{"x": x, "y": y, "n": 1, "color": color} for x, y, color in found]
+    rows = [{"x": x, "y": y, "n": n[0] if n else 1, "color": color} for x, y, color, *n in found]
+    if public and (left := valid - sum(row["n"] for row in rows)):
+        warnings.append(f"{left} 筆屬於不足 {MIN_MEDIAN_N} 筆的分組，未畫出。")
     return {"rows": rows, "n": valid, "missing": total - valid, "sql": [stats_entry, points_entry],
             "x_label": f"{x_label}", "y_label": f"{y_label}", "x_unit": x_unit, "y_unit": y_unit,
-            "title": f"{labels[req.scope]}：{x_label} 與 {y_label}"}
+            "title": f"{labels[req.scope]}：{x_label} 與 {y_label}{f'（{GROUPED_NOTE}）' if public else ''}"}
 
 
 class _Undefined(Exception):
@@ -676,7 +694,7 @@ def _area(con, req: ChartRequest, query: dict, place: dict, *, boundary, years) 
 
 
 def create_chart(con, req: ChartRequest, query: dict, place: dict, today: date, *, boundary=None,
-                 years: tuple[int, int] | None = None) -> dict:
+                 years: tuple[int, int] | None = None, public: bool = False) -> dict:
     """Build one chart from the open connection and return a JSON-safe dict (see module docstring)."""
     market = query.get("kind", "resale")
     if market not in KINDS:
@@ -710,10 +728,10 @@ def create_chart(con, req: ChartRequest, query: dict, place: dict, today: date, 
     elif req.kind == "bars":
         body = _categories(con, req, market, params, labels, warnings)
     elif req.kind == "hist":
-        body = _hist(con, req, market, params, labels, warnings)
+        body = _hist(con, req, market, params, labels, warnings, public)
     else:
-        body = _scatter(con, req, market, params, labels, warnings)
-    if not any(row["n"] for row in body["rows"]):
+        body = _scatter(con, req, market, params, labels, warnings, public)
+    if not body["n"] and not any(row["n"] for row in body["rows"]):
         warnings.append("此範圍沒有符合條件的成交。")
     body.setdefault("grain", None)
     body.setdefault("bin_width", None)

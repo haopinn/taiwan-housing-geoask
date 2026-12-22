@@ -29,7 +29,9 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.analysis_chat import Conversation, interpret_question
 from app.chat_trace import ChatTrace
-from app.analysis_query import LiveAnalysis
+from app.analysis_query import LiveAnalysis, _months_before
+from app.chart_regions import GRID_CELL_M
+from app.pin_overview import TO_4326
 from app import qwen
 from app.llm import ChatFailure, pi_classify, schema_json
 from app.silver import Silver, SilverSource
@@ -41,6 +43,7 @@ ASSETS = Path(__file__).resolve().parent
 logger = logging.getLogger("uvicorn.error")
 YEARS = tuple(range(2022, 2027))
 MIN_MEDIAN_N = 5
+CELL_MONTHS = 36  # the public map covers the last three years
 MAX_BBOX_SPAN = 3.0
 UNAVAILABLE = "成交資料尚未建置或暫時無法讀取，請先執行 python -m scripts.build_silver。"
 # A drawn dot is rounded to its map tile, so a click is matched to the nearest located deal within about 50 m.
@@ -190,7 +193,29 @@ def bbox_view(villages: pl.DataFrame, west: float, south: float, east: float, no
     return {"type": "FeatureCollection", "features": features}
 
 
-def map_view(silver: Silver, boundary: Boundary) -> MapView:
+def cell_body(rows: pl.DataFrame, end: date) -> dict:
+    """The public map: count and median (萬元/坪) of each 500 m cell with at least 5 deals in the window. No deal, no
+    coordinate of one: `lon` and `lat` are the centre of the cell."""
+    start = _months_before(end, CELL_MONTHS)
+    cells = (rows.filter(pl.col("trade_date").is_between(start, end))
+             .group_by((pl.col("x") / GRID_CELL_M).floor().cast(pl.Int64), (pl.col("y") / GRID_CELL_M).floor().cast(pl.Int64))
+             .agg(pl.len().alias("n"), pl.col("price_wan_ping").median().alias("median"))
+             .filter(pl.col("n") >= MIN_MEDIAN_N).sort("x", "y"))
+
+    def at(x: float, y: float) -> list[float]:
+        return [round(v, 6) for v in TO_4326.transform(x * GRID_CELL_M, y * GRID_CELL_M)]
+
+    features = []
+    for x, y, n, median in cells.iter_rows():
+        lon, lat = at(x + 0.5, y + 0.5)
+        ring = [at(x + dx, y + dy) for dx, dy in ((0, 0), (1, 0), (1, 1), (0, 1), (0, 0))]
+        features.append({"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [ring]},
+                         "properties": {"n": n, "median": float(ping_wan(median)), "lon": lon, "lat": lat}})
+    return {"window": {"start": start.isoformat(), "end": end.isoformat()}, "count": sum(cells["n"]),
+            "cells": {"type": "FeatureCollection", "features": features}}
+
+
+def map_view(silver: Silver, boundary: Boundary, public: bool = False) -> MapView:
     """Villages come from the geocoder's cache; a point without a cache entry for this boundary is tested once here."""
     rows = silver.located.filter((pl.col("kind") == "resale") & pl.col("trade_date").dt.year().is_in(list(YEARS)))
     missing = rows["village_status"].is_null()
@@ -210,16 +235,17 @@ def map_view(silver: Silver, boundary: Boundary) -> MapView:
     annual = {(code, int(year)): (int(n), float(median) if n >= MIN_MEDIAN_N else None)
               for code, year, n, median in grouped.iter_rows()}
     located = dict(rows.group_by("village_code").len().iter_rows())
-    body = json.dumps({"revision": silver.build_id, "boundary_version": BOUNDARY_VERSION,
-                       "points": point_collection(list(rows.select("longitude", "latitude").iter_rows())),
-                       "count": rows.height}, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    shown = cell_body(rows, silver.as_of) if public else {
+        "points": point_collection(list(rows.select("longitude", "latitude").iter_rows())), "count": rows.height}
+    body = json.dumps({"revision": silver.build_id, "boundary_version": BOUNDARY_VERSION, **shown}, ensure_ascii=False, allow_nan=False).encode("utf-8")
     return MapView(revision=silver.build_id, rows=rows, annual=annual, located=located, body=body, sales=silver.sales)
 
 
 class SilverMap:
-    """The map view of the served build, made once per build."""
+    """The map view of the served build, made once per build. A public one sends cells instead of single deals."""
 
-    def __init__(self, source: SilverSource, boundary: Boundary):
+    def __init__(self, source: SilverSource, boundary: Boundary, *, public: bool = False):
+        self.public = public
         self._source = source
         self._boundary = boundary
         self._lock = threading.Lock()
@@ -231,7 +257,7 @@ class SilverMap:
             with self._lock:
                 if self._view is None or self._view.revision != silver.build_id:
                     self._view = None
-                    self._view = map_view(silver, self._boundary)
+                    self._view = map_view(silver, self._boundary, self.public)
                 return self._view
         except Exception as error:
             logger.warning("map view unavailable error=%s", type(error).__name__)
@@ -340,6 +366,8 @@ def create_app(source: SilverMap, boundary: Boundary,
                pin_overview: Callable[[float, float, date], dict | None] | None = None,
                deals: Callable[[float, float], dict] | None = None,
                public_origin: str | None = None) -> FastAPI:
+    if public_origin is not None and not source.public:
+        raise ValueError("a public instance needs SilverMap(public=True): it must not send single deals")
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     allowed_hosts = ["127.0.0.1", "localhost"]
     if public_origin is not None:
@@ -378,7 +406,7 @@ def create_app(source: SilverMap, boundary: Boundary,
     @app.get("/", response_class=HTMLResponse)
     def page():
         return templates.get_template("p0b.html").render(
-            questions=QUESTIONS, local_qwen=conversation is not None and conversation.model == qwen.MODEL)
+            questions=QUESTIONS, public=public_origin is not None, local_qwen=conversation is not None and conversation.model == qwen.MODEL)
 
     @app.get("/api/overview")
     def overview():
@@ -396,17 +424,18 @@ def create_app(source: SilverMap, boundary: Boundary,
         view = source.view()
         return {"revision": view.revision, **scope_view(names, view, village_code)}
 
-    @app.post("/api/deals")
-    def deals_at_dot(body: PinPoint, request: Request):
-        require_same_origin_json(request, public_origin)
-        if deals is None:
-            raise HTTPException(503, "尚未設定成交明細。")
-        try:
-            return deals(body.longitude, body.latitude)
-        except HTTPException:
-            raise
-        except Exception:
-            raise HTTPException(503, "成交明細暫時無法使用。") from None
+    if public_origin is None:  # single deals with their addresses are for the private instance only
+        @app.post("/api/deals")
+        def deals_at_dot(body: PinPoint, request: Request):
+            require_same_origin_json(request, public_origin)
+            if deals is None:
+                raise HTTPException(503, "尚未設定成交明細。")
+            try:
+                return deals(body.longitude, body.latitude)
+            except HTTPException:
+                raise
+            except Exception:
+                raise HTTPException(503, "成交明細暫時無法使用。") from None
 
     @app.post("/api/pin-overview")
     def overview_of_pin(body: PinPoint, request: Request):
@@ -496,12 +525,13 @@ def main(argv: list[str] | None = None) -> int:
         boundary = load_boundary(BOUNDARY)
         silver = SilverSource()
         silver.current()  # fail closed at start when there is no passed build
-        source = SilverMap(silver, boundary)
+        public = public_origin is not None
+        source = SilverMap(silver, boundary, public=public)
         source.view()
         model = load_valuation_model(args.hedonic, args.hedonic_registry)
         if (args.hedonic is not None or args.hedonic_registry) and model is None:
             print("WARNING: 估價模型無法使用，估價功能停用。", file=sys.stderr)
-        live = LiveAnalysis(silver, boundary, model=model)
+        live = LiveAnalysis(silver, boundary, model=model, public=public)
         trace = ChatTrace()
         if args.local_qwen:
             conversation = Conversation(qwen.interpret_local, live, taipei_today, model=qwen.MODEL, trace=trace)

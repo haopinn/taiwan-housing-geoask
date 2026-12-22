@@ -10,7 +10,9 @@ from pyproj import Transformer
 RADIUS_M = 1000.0
 HISTORY_START = date(2017, 1, 1)
 CELL_M = 100.0
-MIN_BAND_N = 5  # north-star principle 8: no statistic from fewer deals
+PUBLIC_CELL_M = 500.0
+PUBLIC_MIN_N = 5  # north-star principle 8: the public site gives no statistic from fewer deals
+MIN_BAND_N = 5  # the same floor for the price band
 RING_POINTS = 64
 TO_4326 = Transformer.from_crs(3826, 4326, always_xy=True)
 
@@ -20,14 +22,14 @@ def _display(value: float) -> float:
     return float(Decimal(repr(float(value))).quantize(Decimal("0.1"), ROUND_HALF_UP))
 
 
-def _year(year: int, rows: list[dict], band: bool) -> dict:
+def _year(year: int, rows: list[dict], band: bool, public: bool) -> dict:
     totals: dict[object, list[float]] = {}  # location group -> [price sum, row count]
     for row in rows:
         total = totals.setdefault(row["location_group"], [0.0, 0])
         total[0] += float(row["price_wan_ping"])
         total[1] += 1
     n = len(rows)
-    mean = sum(total[0] for total in totals.values()) / n if n else None
+    mean = sum(total[0] for total in totals.values()) / n if n >= (PUBLIC_MIN_N if public else 1) else None
     lower = upper = None
     if band and n >= MIN_BAND_N:
         prices = [float(row["price_wan_ping"]) for row in rows]
@@ -36,25 +38,28 @@ def _year(year: int, rows: list[dict], band: bool) -> dict:
             "lower": lower, "upper": upper}
 
 
-def _years(start: date, today: date, rows: list[dict], band: bool) -> list[dict]:
+def _years(start: date, today: date, rows: list[dict], band: bool, public: bool) -> list[dict]:
     """Years with no deals stay in the series as gaps."""
     by_year: dict[int, list[dict]] = {}
     for row in rows:
         by_year.setdefault(row["trade_date"].year, []).append(row)
     years = []
     for year in range(start.year, today.year + 1):
-        years.append(_year(year, by_year.get(year, []), band))
+        years.append(_year(year, by_year.get(year, []), band, public))
     return years
 
 
-def _points(rows: list[dict]) -> dict:
+def _points(rows: list[dict], public: bool) -> dict:
+    size = PUBLIC_CELL_M if public else CELL_M
     cells: dict[tuple[int, int], int] = {}
     for row in rows:
-        key = (math.floor(row["x"] / CELL_M), math.floor(row["y"] / CELL_M))
+        key = (math.floor(row["x"] / size), math.floor(row["y"] / size))
         cells[key] = cells.get(key, 0) + 1
     features = []
     for (i, j), n in sorted(cells.items()):
-        lon, lat = TO_4326.transform((i + 0.5) * CELL_M, (j + 0.5) * CELL_M)
+        if public and n < PUBLIC_MIN_N:
+            continue
+        lon, lat = TO_4326.transform((i + 0.5) * size, (j + 0.5) * size)
         features.append({"type": "Feature", "geometry": {"type": "Point", "coordinates": [lon, lat]},
                          "properties": {"n": n}})
     return {"type": "FeatureCollection", "features": features}
@@ -71,14 +76,20 @@ def _range(x0: float, y0: float) -> dict:
          "geometry": {"type": "Polygon", "coordinates": [ring]}}]}
 
 
-def overview(rows: list[dict], x0: float, y0: float, today: date, presale: list[dict]) -> dict:
+def _latest(rows: list[dict], public: bool) -> str | None:
+    return max(row["trade_date"] for row in rows).isoformat() if len(rows) >= (PUBLIC_MIN_N if public else 1) else None
+
+
+def overview(rows: list[dict], x0: float, y0: float, today: date, presale: list[dict], *, public: bool = False) -> dict:
     """History around a pin without an estimate. Rows: trade_date, price_wan_ping, x, y, location_group.
     Yearly arithmetic means since 2017; resale carries a lowest-to-highest price band, presale does not.
-    `presale` has the same shape and is reported apart, so the counts above stay existing homes only."""
+    `presale` has the same shape and is reported apart, so the counts above stay existing homes only.
+    `public` keeps every count but withholds values from fewer than 5 deals and uses 500 m cells."""
     start = HISTORY_START
     return {"n": len(rows), "sites": len({row["location_group"] for row in rows}),
-            "latest_trade_date": max((row["trade_date"] for row in rows)).isoformat() if rows else None,
-            "points": _points(rows), "range": _range(x0, y0), "years": _years(start, today, rows, band=True),
+            "latest_trade_date": _latest(rows, public),
+            "points": _points(rows, public), "range": _range(x0, y0),
+            "years": _years(start, today, rows, band=True, public=public),
             "presale": {"n": len(presale),
-                        "latest_trade_date": max((row["trade_date"] for row in presale)).isoformat() if presale else None,
-                        "years": _years(start, today, presale, band=False)}}
+                        "latest_trade_date": _latest(presale, public),
+                        "years": _years(start, today, presale, band=False, public=public)}}

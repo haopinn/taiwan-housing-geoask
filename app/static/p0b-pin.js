@@ -177,7 +177,7 @@ function homeSummaryText(data) {
   if (!data.n) return '1 公里內沒有已定位的成屋成交。';
   const few = data.sites < 20 ? '位置不足 20 處，僅供參考。' : '';
   return `1 公里內已定位成屋成交 ${pinText(data.n)} 筆（${pinText(data.sites)} 處位置），含公寓、華廈和住宅大樓。`
-    + `${few}成屋成交至 ${latestMonth(data.latest_trade_date)}。`;
+    + few + (data.latest_trade_date ? `成屋成交至 ${latestMonth(data.latest_trade_date)}。` : '');
 }
 
 function latestMonth(day) {
@@ -187,7 +187,9 @@ function latestMonth(day) {
 
 function summaryText(data) {
   const home = homeSummaryText(data);
-  return data.presale?.n > 0 ? `${home}另有預售屋 ${pinText(data.presale.n)} 筆，預售簽約至 ${latestMonth(data.presale.latest_trade_date)}。` : home;
+  if (!(data.presale?.n > 0)) return home;
+  const until = data.presale.latest_trade_date; // the public site leaves it out under 5 deals
+  return `${home}另有預售屋 ${pinText(data.presale.n)} 筆${until ? `，預售簽約至 ${latestMonth(until)}` : ''}。`;
 }
 
 // Runs whenever the pin lands somewhere. A newer pin cancels the older request.
