@@ -52,12 +52,12 @@
 | 區段徵收（全國） | [127668](https://data.gov.tw/dataset/127668) | 案名、面積、狀態、核准日；沒有圖形 | 已讀頁 |
 | 重劃與區段徵收範圍 | [臺北](https://data.taipei/dataset/detail?id=b42a53f3-91a1-461d-8145-4840e0fbb221)、[臺中](https://data.gov.tw/dataset/130073) | 臺北為 SHP；臺中的 CSV 列出圖資網址。其他縣市未找到 | 已讀頁 |
 | 建照、使照（臺北） | [128204](https://data.gov.tw/dataset/128204)、[128203](https://data.gov.tw/dataset/128203) | 歷年執照摘要；欄位未檢查，其他縣市未逐一查 | 未查 |
-| 國道通車訊息 | [82649](https://data.gov.tw/dataset/82649) | ODS，62 則，民國 96–112 年；日期寫在文字裡 | 已檢查 |
-| 交流道座標 | [交通部](https://www.motc.gov.tw/201506260001/app/govdata_list/view?module=datagov&id=1615&serno=202311210000) | 每條國道一個 CSV，BIG5、WGS84，統計至 112 年 | 已檢查（國道 1 號） |
+| 國道通車訊息 | [82649](https://data.gov.tw/dataset/82649) | ODS，只收到 2018 年（2017 年後只有 3 則）；日期寫在文字裡 | 已下載（2026-12-22） |
+| 交流道座標 | [交通部](https://www.motc.gov.tw/201506260001/app/govdata_list/view?module=datagov&id=1615&serno=202311210000) | 11 條國道的 CSV，BIG5、WGS84，207 個交流道，統計至 112 年；沒有通車日；授權欄空白，座標不進 Git | 已下載；[地點特徵研究](location_features.md)使用 |
 | 高鐵路線 | [73221](https://data.gov.tw/dataset/73221) | SHP，134 段，含三處基地；是路線，不是車站 | 已檢查 |
 | 捷運路線 | [73222](https://data.gov.tw/dataset/73222) | SHP，413 段。`STATUS=1` 只出現在桃園捷運的 21 段，檔案沒有說明意義 | 已檢查 |
 | 行政院公報 | [5959](https://data.gov.tw/dataset/5959) | 每工作日 XML，含公告日與全文 | 已讀頁 |
-| 村里人口、所得、教育 | 本機 `data/reference/demographics/` | 2026-12-04 已下載，沒有程式使用 | 已檢查（只看檔名） |
+| 村里人口、所得、教育 | [77132](https://data.gov.tw/dataset/77132)、[32973](https://data.gov.tw/dataset/32973)、[8409](https://data.gov.tw/dataset/8409)、[103066](https://data.gov.tw/dataset/103066) | 人口 2015–2025 年底、教育 104–114 年、所得 101–112 年度，存本機 `data/reference/demographics/`；公布日用保守代理日（[`location_sources.csv`](location_sources.csv)） | [地點特徵研究](location_features.md)使用 |
 
 ## 現在不能用或不建議
 
