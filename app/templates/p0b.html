@@ -11,7 +11,9 @@
   <link rel="stylesheet" href="/static/p0b-ask.css">
   <script src="/static/maplibre/maplibre-gl.js" defer></script>
   <script src="/static/p0b-residuals.js" defer></script>
+  {%- if not public %}
   <script src="/static/p0b-deals.js" defer></script>
+  {%- endif %}
   <script src="/static/p0b.js" defer></script>
   <script src="/static/p0b-pin.js" defer></script>
   <script src="/static/p0b-ask.js" defer></script>
@@ -22,16 +24,30 @@
   <div class="map-tools">
     <header class="card">
       <h1>村里成交探索</h1>
-      <p id="map-status" role="status">正在載入成交點…</p>
+      <p id="map-status" role="status">{% if public %}正在載入成交…{% else %}正在載入成交點…{% endif %}</p>
       <p id="hint">放大後點選村里</p>
       <select id="village-picker" aria-label="選擇村里" hidden></select>
       <button type="button" id="pin-toggle" aria-pressed="false" aria-controls="pin-panel" disabled>落釘調查</button>
     </header>
     <fieldset id="map-layers" class="card" hidden>
       <legend>圖層</legend>
+      {%- if public %}
+      <label><input type="checkbox" value="transactions" checked><span class="cell-swatch" aria-hidden="true"></span>成交方格</label>
+      <label><input type="checkbox" value="density" aria-describedby="density-key" checked><span class="cluster-key" aria-hidden="true"></span>成交筆數</label>
+      <p id="density-key">圓圈數字是成交筆數，點擊可放大。放大後看 500 公尺方格：近 36 個月成屋中位數，少於 5 筆的方格不顯示。點方格看筆數與中位數。</p>
+      <div class="cell-key" role="group" aria-label="方格顏色：單價中位數">
+        <p>單價中位數（萬元/坪）</p>
+        <ul>
+          <li><span></span>&lt;15</li><li><span></span>15–&lt;20</li>
+          <li><span></span>20–&lt;25</li><li><span></span>25–&lt;40</li><li><span></span>≥40</li>
+        </ul>
+        <p>歷史描述，非鑑價。</p>
+      </div>
+      {%- else %}
       <label><input type="checkbox" value="transactions" checked><span class="point-key" aria-hidden="true"></span>成交點</label>
       <label><input type="checkbox" value="density" aria-describedby="density-key" checked><span class="cluster-key" aria-hidden="true"></span>成交密度</label>
       <p id="density-key">圓圈數字是成交筆數，點擊可放大。滑過成交點看摘要，點一下看明細。</p>
+      {%- endif %}
       <label><input type="checkbox" value="backtest-residuals" aria-controls="residual-options">2023 估價誤差</label>
       <div id="residual-options" hidden>
         <select id="residual-model" aria-label="估價誤差模型">

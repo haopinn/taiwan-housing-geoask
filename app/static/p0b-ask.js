@@ -94,6 +94,28 @@
     return askIsNum(bar.low) && askIsNum(bar.high);
   }
 
+  // A withheld histogram group has no count. `few` means it holds 1 to 4 deals; otherwise it is hidden so the
+  // total cannot reveal the single thin group.
+  function askWithheldText(group) {
+    return group.few ? '少於 5 筆' : '不顯示';
+  }
+
+  // Marks a withheld slot just above the baseline. Narrow slots get a dot, since `<5` would not fit.
+  function askWithheldMark(svg, { cx, base, slot, group, range }) {
+    const mark = slot < 14 ? '·' : group.few ? '<5' : '–';
+    const reason = group.few ? askWithheldText(group) : '不顯示，以免推算出另一組';
+    svg.append(askTitled(askSvgText(cx, base - 3, mark, { 'text-anchor': 'middle', 'font-size': 9 }),
+      `${range}：${reason}`));
+  }
+
+  // Every group withheld and no count above zero: there is nothing to draw, so a note says why.
+  function askHistNote(groups, count) {
+    const withheld = groups.filter((group) => !askIsNum(count(group)));
+    if (!withheld.length || groups.some((group) => count(group) > 0)) return null;
+    const text = withheld.every((group) => group.few) ? '各組都少於 5 筆，不畫直方圖。' : '各組筆數都不顯示，不畫直方圖。';
+    return askEl('p', text, 'ask-note');
+  }
+
   function askSvg(title) {
     return askSvgEl('svg', { viewBox: `0 0 ${ASK_W} ${ASK_H}`, width: '100%', role: 'img', 'aria-label': title,
       class: 'ask-plot' });
@@ -344,18 +366,26 @@
 
   function askHistChart(chart) {
     const bins = chart.bins || [];
+    const range = (bin) => (bin.to == null ? `${askNum(bin.from)} 萬元以上` : `${askNum(bin.from)}–${askNum(bin.to)} 萬元`);
+    const table = askTable(['成交總價', 'n'], bins.map((bin) => [range(bin), askIsNum(bin.n) ? bin.n : askWithheldText(bin)]));
+    const note = askHistNote(bins, (bin) => bin.n);
+    if (note) return [note, table];
+
     const pad = askPadding(false);
-    const ticks = askTicks(0, Math.max(1, ...bins.map((bin) => bin.n)));
+    const ticks = askTicks(0, Math.max(1, ...bins.map((bin) => bin.n).filter(askIsNum)));
     const yAt = askLinear(ticks[0], ticks[ticks.length - 1], ASK_H - pad.b, pad.t);
     const slot = (ASK_W - pad.l - pad.r) / Math.max(1, bins.length);
     const color = askColor(chart);
-    const range = (bin) => (bin.to == null ? `${askNum(bin.from)} 萬元以上` : `${askNum(bin.from)}–${askNum(bin.to)} 萬元`);
     const base = yAt(0);
     const gap = 2;
 
     const svg = askSvg(chart.title);
     askAxes(svg, pad, ticks, yAt, askNum, '筆');
     bins.forEach((bin, i) => {
+      if (!askIsNum(bin.n)) {
+        askWithheldMark(svg, { cx: pad.l + slot * (i + 0.5), base, slot, group: bin, range: range(bin) });
+        return;
+      }
       const x0 = pad.l + slot * i + gap / 2;
       const x1 = pad.l + slot * (i + 1) - gap / 2;
       const top = yAt(bin.n);
@@ -369,7 +399,7 @@
     askXLabels(svg, edges.map(({ x, bin, i }) => ({
       x, text: i === bins.length - 1 ? `${askNum(bin.from)}+` : askNum(bin.from),
     })), ASK_H - pad.b + 14);
-    return [svg, askTable(['成交總價', 'n'], bins.map((bin) => [range(bin), bin.n]))];
+    return [svg, table];
   }
 
   // Hover text for one bar; n and the range appear only when the bar has them.
@@ -521,12 +551,22 @@
     askAxes(svg, pad, prices, yAt, askNum, chart.unit);
     askXLabels(svg, ages.map((tick) => ({ x: xAt(tick), text: askNum(tick) })), ASK_H - pad.b + 14);
     svg.append(askSvgText(ASK_W - pad.r, ASK_H - 4, chart.x_label, { 'text-anchor': 'end' }));
-    for (const [age, price] of points) {
+    // Public points carry a third element: the number of deals a median stands for.
+    const counted = points.some(([, , n]) => askIsNum(n));
+    for (const [age, price, n] of points) {
+      const place = `${askNum(age)} 年，${askNum(price)} 萬元/坪`;
+      const tip = askIsNum(n) ? `${n} 筆成交的中位數：${place}` : place;
       svg.append(askTitled(askSvgEl('circle', { cx: xAt(age), cy: yAt(price), r: 3, fill: color, stroke: 'none',
-        'fill-opacity': 0.45 }), `${askNum(age)} 年，${askNum(price)} 萬元/坪`));
+        'fill-opacity': 0.45 }), tip));
     }
-    const rows = points.map(([age, price]) => [askNum(age), askNum(price)]);
-    return [svg, askTable(['屋齡（年）', '單價（萬元/坪）'], rows)];
+    const head = ['屋齡（年）', '單價（萬元/坪）'];
+    if (counted) head.push('n');
+    const rows = points.map(([age, price, n]) => {
+      const row = [askNum(age), askNum(price)];
+      if (counted) row.push(askCell(n));
+      return row;
+    });
+    return [svg, askTable(head, rows)];
   }
 
   // Dispatch by chart kind. Add a kind by adding one entry here.
@@ -674,9 +714,11 @@
 
   function askRowsHist(chart) {
     const bins = chart.rows;
+    const note = askHistNote(bins, (bin) => bin.y);
+    if (note) return [note];
     if (!bins.some((bin) => bin.n > 0)) return [askEl('p', '此範圍沒有符合條件的成交，不畫直方圖。', 'ask-note')];
     const pad = askPadding(false);
-    const ticks = askTicks(0, Math.max(1, ...bins.map((bin) => bin.y)));
+    const ticks = askTicks(0, Math.max(1, ...bins.map((bin) => bin.y).filter(askIsNum)));
     const yAt = askLinear(ticks[0], ticks[ticks.length - 1], ASK_H - pad.b, pad.t);
     const slot = (ASK_W - pad.l - pad.r) / bins.length;
     const base = yAt(0);
@@ -684,8 +726,13 @@
     const svg = askSvg(chart.title);
     askAxes(svg, pad, ticks, yAt, askNum, chart.y_unit || '');
     bins.forEach((bin, i) => {
+      const range = `${askNum(bin.from)}–${askNum(bin.to)}${chart.x_unit || ''}`;
+      if (!askIsNum(bin.y)) {
+        askWithheldMark(svg, { cx: pad.l + slot * (i + 0.5), base, slot, group: bin, range });
+        return;
+      }
       const top = yAt(bin.y);
-      const tip = `${askNum(bin.from)}–${askNum(bin.to)}${chart.x_unit || ''}：${askNum(bin.n)} 筆`;
+      const tip = `${range}：${askNum(bin.n)} 筆`;
       svg.append(askTitled(askSvgEl('rect', { x: pad.l + slot * i + 1, y: top, width: Math.max(1, slot - 2),
         height: base - top, fill: ASK_HIST_COLOR }), tip));
     });
@@ -702,7 +749,11 @@
 
   function askRowsScatter(chart) {
     const points = chart.rows.filter((row) => askIsNum(row.x) && askIsNum(row.y));
-    if (!points.length) return [askEl('p', '沒有可畫的點，見下方圖表資料。', 'ask-note')];
+    if (!points.length) {
+      // A count of 1 to 4 deals is withheld, so the chart says so rather than just having no points.
+      const withheld = askIsNum(chart.n) && chart.n > 0 && !chart.rows.length && !chart.estimate;
+      return [askEl('p', withheld ? '不足 5 筆，不畫散點。' : '沒有可畫的點，見下方圖表資料。', 'ask-note')];
+    }
     const names = [...new Set(points.map(askSeriesName))];
     const legend = names.length > 1 ? askLegendLayout(names.map((name) => ({ name, color: askNameColor(name) }))) : null;
     const pad = askPadding(legend ? legend.rows : 0);
@@ -748,6 +799,9 @@
   }
 
   function askPointTip(chart, row) {
+    if (!chart.estimate && row.n > 1) {
+      return `${row.n} 筆成交的中位數：${askNum(row.x)}${chart.x_unit || ''}，${askNum(row.y)}${chart.y_unit || ''}`;
+    }
     const place = row.label ? `${row.label}：` : '';
     const counts = row.label ? `期初 n ${row.n_start}、期末 n ${row.n_end}、租約 n ${row.n_rent}` : `n ${row.n ?? '—'}`;
     const picked = row.selected ? '（圖釘所在）' : '';
@@ -793,7 +847,8 @@
   }
 
   function askHistDetails(chart) {
-    const rows = chart.rows.map((bin) => [`${askNum(bin.from)}–${askNum(bin.to)}`, askCell(bin.n), askCell(bin.y)]);
+    const rows = chart.rows.map((bin) => [`${askNum(bin.from)}–${askNum(bin.to)}`,
+      askIsNum(bin.n) ? askCell(bin.n) : askWithheldText(bin), askCell(bin.y)]);
     return [askTable([askAxisLabel(chart.x_label, chart.x_unit), 'n', askAxisLabel(chart.y_label, chart.y_unit)], rows)];
   }
 
@@ -812,14 +867,17 @@
     const area = chart.estimate;
     const xHead = askAxisLabel(chart.x_label, chart.x_unit);
     const yHead = askAxisLabel(chart.y_label, chart.y_unit);
+    // The n column appears only when some group stands for more than one deal.
+    const counted = chart.rows.some((row) => row.n > 1);
     const parts = area
       ? [askTable(['區域', '圖釘所在', xHead, yHead, '期初 n', '期末 n', '租約 n'], chart.rows.map((row) => [
         row.label ?? '—', row.selected ? '是' : '', askCell(row.x), askCell(row.y),
         askCell(row.n_start), askCell(row.n_end), askCell(row.n_rent),
       ]))]
-      : [askTable([xHead, yHead, '分組'], chart.rows.map((row) => [
-        askCell(row.x), askCell(row.y), askSeriesName(row) || '—',
-      ]))];
+      : [askTable(counted ? [xHead, yHead, '分組', 'n'] : [xHead, yHead, '分組'], chart.rows.map((row) => {
+        const cells = [askCell(row.x), askCell(row.y), askSeriesName(row) || '—'];
+        return counted ? [...cells, askCell(row.n)] : cells;
+      }))];
     return [...parts, ...askExcludedDetails(chart)];
   }
 
