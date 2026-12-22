@@ -8,11 +8,11 @@ from pathlib import Path
 
 import pytest
 
-DOC_TESTS = ("test_analysis_page.py",)   # test files that read docs/ or a Markdown file
+DOC_TESTS = ("test_analysis_page.py",)   # test files that read docs/ or a Markdown file at the repository root
 
 
 def is_documentation(path: str) -> bool:
-    return path.startswith("docs/") or (path.endswith(".md") and not path.startswith("dbt/"))   # dbt parses its Markdown
+    return path.startswith("docs/") or (path.endswith(".md") and "/" not in path)   # Markdown in a folder may be code
 
 
 def skip_reason(test_file: str, changed: list[str]) -> str | None:

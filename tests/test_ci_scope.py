@@ -13,15 +13,14 @@ def running(changed):
     return {name for name in EVERY if skip_reason(name, changed) is None}
 
 
-@pytest.mark.parametrize("changed", [["docs/north-star.md"], ["README.md", "AGENTS.md"], ["docs/images/map.gif"],
-                                     ["research/notes.md", "docs/decision-log.md"]])
+@pytest.mark.parametrize("changed", [["docs/north-star.md"], ["README.md", "AGENTS.md"], ["docs/images/map.gif"]])
 def test_a_documentation_change_runs_only_the_tests_that_read_documentation(changed):
     assert running(changed) == set(DOC_TESTS)
 
 
 @pytest.mark.parametrize("changed", [
     ["scripts/fetch_news_rss.py"], ["app/static/p0b.js"], ["systemd/house-pricing-news-rss.timer"],
-    ["dbt/models/docs.md"],                                # dbt parses Markdown doc blocks
+    ["dbt/models/docs.md"], ["transform/models/docs.md"], ["app/prompts/system.md"], ["research/notes.md"],
     ["tests/test_analysis_page.py"], ["tests/conftest.py"], ["uv.lock"], [".github/workflows/ci.yml"], ["a_new.kind"],
     ["docs/north-star.md", "a_new_folder/code.py"],        # one file that is not documentation is enough
     [],
