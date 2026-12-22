@@ -110,7 +110,7 @@ def test_the_public_page_explains_cells_and_never_offers_single_deals(page, publ
         assert text in public_page
     key = public_page[public_page.index('class="cell-key"'):]
     key = key[:key.index("</ul>")]
-    assert re.findall(r"</span>([^<]+)</li>", key) == ["&lt;15", "15–&lt;20", "20–&lt;25", "25–&lt;40", "≥40"]
+    assert re.findall(r"</span>([^<]+)</li>", key) == ["&lt;20", "20–&lt;30", "30–&lt;50", "50–&lt;80", "≥80"]
     assert 'value="transactions"' in public_page and 'value="density"' in public_page     # p0b.js reads both
 
 
@@ -118,8 +118,7 @@ def test_the_map_script_draws_cells_only_when_the_server_sends_them():
     script = (STATIC / "p0b.js").read_text(encoding="utf-8")
     assert "'cells' in overview" in script and "overview.points" in script
     assert "clusterProperties" in script and "innerHTML" not in script
-    for value in ("15", "20", "25", "40", "#b9aef2", "#9a86ea", "#7a5fe0", "#5b3cc0", "#3a2382"):
-        assert value in script
+    assert "'#b9aef2', 20, '#9a86ea', 30, '#7a5fe0', 50, '#5b3cc0', 80, '#3a2382'" in script      # the classes of the legend
     if node := shutil.which("node"):
         assert subprocess.run([node, "--check", str(STATIC / "p0b.js")], capture_output=True).returncode == 0
 

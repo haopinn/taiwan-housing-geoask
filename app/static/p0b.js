@@ -314,7 +314,7 @@ function buildMap() {
             'line-color': '#285d4f', 'line-width': 1,
           } },
           { id: 'cell-fill', source: 'cells', type: 'fill', minzoom: 12, paint: {
-            'fill-color': ['step', ['get', 'median'], '#b9aef2', 15, '#9a86ea', 20, '#7a5fe0', 25, '#5b3cc0', 40, '#3a2382'],
+            'fill-color': ['step', ['get', 'median'], '#b9aef2', 20, '#9a86ea', 30, '#7a5fe0', 50, '#5b3cc0', 80, '#3a2382'],
             'fill-opacity': 0.6,
           } },
           { id: 'cell-line', source: 'cells', type: 'line', minzoom: 12, paint: {

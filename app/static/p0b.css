@@ -14,7 +14,7 @@
 .cell-key ul { display: flex; flex-wrap: wrap; gap: .15rem .45rem; margin: .2rem 0; padding: 0; list-style: none; }
 .cell-key[hidden] { display: none; }
 .cell-key li { display: flex; align-items: center; gap: .18rem; }
-.cell-key span { inline-size: .62rem; block-size: .62rem; border: 1px solid #31565255; }
+.cell-key span { inline-size: .62rem; block-size: .62rem; border: 1px solid #31565255; opacity: .6; /* as cell-fill in p0b.js */ }
 .cell-key li:nth-child(1) span { background: #b9aef2; }
 .cell-key li:nth-child(2) span { background: #9a86ea; }
 .cell-key li:nth-child(3) span { background: #7a5fe0; }

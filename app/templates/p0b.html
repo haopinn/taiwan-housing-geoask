@@ -34,12 +34,12 @@
       {%- if public %}
       <label><input type="checkbox" value="transactions" checked><span class="cell-swatch" aria-hidden="true"></span>成交方格</label>
       <label><input type="checkbox" value="density" aria-describedby="density-key" checked><span class="cluster-key" aria-hidden="true"></span>成交筆數</label>
-      <p id="density-key">圓圈數字是成交筆數，點擊可放大。放大後看 500 公尺方格：近 36 個月成屋中位數，少於 5 筆的方格不顯示。點方格看筆數與中位數。</p>
+      <p id="density-key">圓圈數字是成交筆數。放大看 500 公尺方格：近 36 個月成屋中位數，少於 5 筆的方格不顯示。</p>
       <div class="cell-key" role="group" aria-label="方格顏色：單價中位數">
         <p>單價中位數（萬元/坪）</p>
         <ul>
-          <li><span></span>&lt;15</li><li><span></span>15–&lt;20</li>
-          <li><span></span>20–&lt;25</li><li><span></span>25–&lt;40</li><li><span></span>≥40</li>
+          <li><span></span>&lt;20</li><li><span></span>20–&lt;30</li>
+          <li><span></span>30–&lt;50</li><li><span></span>50–&lt;80</li><li><span></span>≥80</li>
         </ul>
         <p>歷史描述，非鑑價。</p>
       </div>
