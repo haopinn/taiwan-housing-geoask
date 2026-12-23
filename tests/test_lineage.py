@@ -1,9 +1,10 @@
 """Lineage diagram contracts on small manifests, independent of local data or dlin."""
 import pytest
 from hypothesis import given, strategies as st
+from langgraph.graph import END, START, StateGraph
 
 from scripts import generate_lineage
-from scripts.generate_lineage import documents, manifest_graph, matches_dlin, sync_documents
+from scripts.generate_lineage import chat_document, documents, manifest_graph, matches_dlin, sync_documents
 
 SOURCE = "source.house_pricing.silver_raw.sales"
 STAGING = "model.house_pricing.stg_sales"
@@ -93,3 +94,40 @@ def test_python_dependency_drift(tmp_path, monkeypatch):
     assert changed["data-flow.md"] != first["data-flow.md"]
     assert changed["dbt-lineage.md"] == first["dbt-lineage.md"]
     assert sync_documents(changed, tmp_path, check=True) == 1
+
+
+def pick(state):
+    return "b" if state else END
+
+
+def pick_reversed(state):
+    return END if state else "b"
+
+
+def chat(*, targets=("b", END), route=pick):
+    builder = StateGraph(dict)
+    for name in ("a", "b"):
+        builder.add_node(name, lambda state: state)
+    builder.add_edge(START, "a")
+    builder.add_conditional_edges("a", pick, list(targets))
+    builder.add_edge("b", END)
+    return chat_document(builder.compile(), route)
+
+
+def test_chat_graph_drift(tmp_path):
+    first = {"langgraph.md": chat()}
+    assert "a -.-> b;" in first["langgraph.md"] and "a -.-> __end__;" in first["langgraph.md"]
+    assert sync_documents(first, tmp_path, check=False) == 0
+    assert sync_documents({"langgraph.md": chat()}, tmp_path, check=True) == 0
+    for changed in (chat(targets=["b"]), chat(route=pick_reversed)):   # a branch removed; a condition changed
+        assert sync_documents({"langgraph.md": changed}, tmp_path, check=True) == 1
+
+
+def test_served_chat_graph_is_drawn_without_running():
+    from app.analysis_chat import Conversation, route
+    graph = Conversation(None, None, None).graph
+    document = chat_document(graph, route)
+    drawn = graph.get_graph()
+    assert set(drawn.nodes) == {START, "interpret", "merge", "query", "create_chart", "respond", END}
+    for edge in drawn.edges:
+        assert f"{edge.source} {'-.->' if edge.conditional else '-->'} {edge.target};" in document
