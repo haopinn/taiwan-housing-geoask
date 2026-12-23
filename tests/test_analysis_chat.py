@@ -3,18 +3,21 @@ import copy
 import json
 import subprocess
 from datetime import date
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from hypothesis import settings, stateful, strategies as st
+from hypothesis import given, settings, stateful, strategies as st
 from pydantic import ValidationError
 
 import app.llm as llm
 import app.p0b as p0b
-from app.analysis_chat import DEFAULT_QUERY, PATCH_SCHEMA, Conversation, Patch, interpret_question, merge, pct
+from app import qwen
+from app.analysis_chat import (DEFAULT_QUERY, PATCH_SCHEMA, Conversation, Patch, interpret_question, merge, pct,
+                               requested_metric)
 from app.analysis_query import analyze
 from app.llm import MODEL, ChatFailure
-from test_analysis_query import ALL, PLACE, book, points
+from test_analysis_query import ALL, PLACE, POINTS, X, Y, book, points
 from test_p0b_service import ORIGIN, FakePi, assistant, live_world
 
 TODAY = date(2026, 12, 10)
@@ -44,10 +47,10 @@ class Interpreter:
         return step
 
 
-def run_query(query, longitude, latitude, today):
+def run_query(query, longitude, latitude, today, *, public=False, locations=POINTS):
     if longitude < 120.5:
         return None   # outside the supported counties
-    result = analyze(book(), points(), query, PLACE, today)
+    result = analyze(book(), points(locations), query, PLACE, today, public=public)
     return {**result, "releases": 2, "captured_on": "2026-11-24", "points_checked_at": "2026-12-10 15:27",
             "place": {"county": "臺北市", "town": "信義區", "longitude": longitude, "latitude": latitude,
                       "x": PLACE["x"], "y": PLACE["y"], "radius_m": query["radius_m"]}}
@@ -64,6 +67,70 @@ def section(reply, title):
 
 def filters(reply):
     return {item["label"]: (item["value"], item["origin"]) for item in section(reply, "Applied Filters")["items"]}
+
+
+CASES = json.loads((Path(__file__).parents[1] / "evals/text_to_sql/answer_cases.json").read_text(encoding="utf-8"))
+
+
+def public_chat(monkeypatch, *steps):
+    # Replay a wrong classification, but keep the actual interpreter, SQL and answer templates.
+    replies = iter(steps)
+    monkeypatch.setattr(qwen, "qwen_classify", lambda *args, **kwargs: next(replies))
+    located = POINTS + [("r1", "3", X + 100, Y), ("r1", "4", X + 200, Y)]
+
+    def run(query, longitude, latitude, today):
+        return run_query(query, longitude, latitude, today, public=True, locations=located)
+
+    return Conversation(qwen.interpret_local, run, lambda: TODAY)
+
+
+def test_budget_share_answer_includes_the_exact_limit(monkeypatch):
+    chat = public_chat(monkeypatch, patch(analysis="total_hist"), patch(building_types=["highrise"]))
+    first = chat.ask(None, CASES["budget_share"], LON, LAT)
+    # Of the five nearby deals, 1200 and 1500 qualify, including the boundary.
+    assert "1,500 萬元以內的成交占比" in first["answer"] and "40%" in first["answer"]
+    assert first["query"]["months"] == 12 and first["scopes"]["nearby"]["share_within_budget"] == 0.4
+    # Below 20 nearby deals the ECDF uses the labelled district, which has a different denominator.
+    assert first["chart"]["scope"] == "district" and first["chart"]["share"] == 0.6
+    assert "信義區 60%" in first["answer"]
+    assert "總價中位數" not in first["answer"]
+    second = chat.ask(first["thread_id"], "只看住宅大樓", LON, LAT)
+    assert second["query"]["budget_wan"] == 1500 and "樣本不足" in second["answer"]
+    assert "40%" not in second["answer"]
+
+
+def test_annual_counts_answer_keeps_empty_years_and_marks_small_samples(monkeypatch):
+    chat = public_chat(monkeypatch, patch(analysis="summary"), patch(months=36))
+    start, follow_up = CASES["annual_counts"]
+    first = chat.ask(None, start, LON, LAT)
+    assert "5 筆" in first["answer"] and "中位數" in first["answer"]
+    reply = chat.ask(first["thread_id"], follow_up, LON, LAT)
+    assert reply["status"] == "answered" and reply["query"]["months"] == 36
+    for year, n in [(2023, 0), (2024, 0), (2025, 1), (2026, 5)]:
+        assert f"{year} 年 {n} 筆" in reply["answer"]
+    assert "2025 年 1 筆（樣本不足" in reply["answer"] and "2026 年 5 筆（樣本偏少" in reply["answer"]
+    assert "窗口未涵蓋整段" in reply["answer"]
+    assert [row["n"] for row in reply["chart"]["rows"]] == [0, 0, 1, 5]
+    assert section(reply, "Generated SQL")["sql"][0]["name"] == "time"
+
+
+@given(st.integers(1, 99_999_999), st.booleans(), st.sampled_from(["占", "佔"]))
+def test_budget_share_preserves_the_bound_and_other_filters(amount, commas, verb):
+    raw = patch(analysis="total_hist", months=12, building_types=["highrise"], budget_wan=1)
+    number = f"{amount:,}" if commas else str(amount)
+    question = f"附近近一年 {number} 萬元以內的成交{verb}幾成？"
+    assert requested_metric(question, raw) == raw.model_copy(update={"analysis": "budget", "budget_wan": amount})
+    refusal = patch(intent="unsupported", reason="other_place")
+    assert requested_metric(question, refusal) == refusal
+
+
+@pytest.mark.parametrize("question", [
+    "每坪1500萬內成交占幾成？", "1000到1500萬內成交占幾成？", "1.5萬內成交占幾成？",
+    "近三年共幾筆？", "每年單價中位數？", "預測明年每年各幾筆？", "1500萬內總價中位數？",
+])
+def test_other_metrics_are_not_rewritten(question):
+    raw = patch(analysis="summary")
+    assert requested_metric(question, raw) == raw
 
 
 def test_five_turns_change_only_the_named_field():
