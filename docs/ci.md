@@ -70,5 +70,5 @@ flowchart TB
 | `test_chat_graph_drift` | 問答流程少一條分支、改分支條件或改節點說明，檢查都會失敗；節點沒有說明就不產生文件。 |
 | `test_chat_examples_use_every_edge` | 頁面上的例子走過正式問答流程的每一條線，並涵蓋四種 status。 |
 | `test_ci_diagram_follows_the_conditions` | 隨機組合步驟與條件：沿著 CI 圖走到的步驟和結果，等於逐步判斷 `if` 的結果。 |
-| `test_ci_diagram_shows_what_follows_a_failed_job` | 前一個 job 失敗時，後面的 job 畫成跳過；有 `if` 例外的，先畫出決定要不要跑的問題。 |
+| `test_ci_diagram_shows_what_follows_a_failed_job` | 前一個 job 失敗時，後面的 job 畫成跳過；它的 `if` 允許失敗後仍執行時，改畫出該條件的判斷。 |
 | `test_ci_page_refuses_what_it_cannot_draw` | `ci.yml` 出現沒解釋過的條件或設定時，產生器報錯，不會畫出錯的圖。 |
