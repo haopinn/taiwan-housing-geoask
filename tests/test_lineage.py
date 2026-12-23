@@ -1,4 +1,7 @@
-"""Lineage diagram contracts on small manifests, independent of local data or dlin."""
+"""文件與 CI｜dbt 依賴、Python 依賴或問答流程改了而頁面沒更新，檢查就會失敗；CI 設定有畫不出的內容、測試檔沒寫說明時會報錯。
+
+Lineage diagram contracts on small manifests, independent of local data or dlin.
+"""
 import re
 
 import pytest
@@ -6,7 +9,7 @@ from hypothesis import given, strategies as st
 from langgraph.graph import END, START, StateGraph
 
 from scripts import generate_lineage
-from scripts.generate_lineage import CI_CONDITIONS, CI_JOB_CONDITIONS, chat_document, chat_examples, ci_graph, ci_job, documents, manifest_graph, matches_dlin, sync_documents
+from scripts.generate_lineage import CI_CONDITIONS, CI_JOB_CONDITIONS, TEST_GROUPS, chat_document, chat_examples, ci_graph, ci_job, documents, manifest_graph, matches_dlin, sync_documents, suite_document
 
 SOURCE = "source.house_pricing.silver_raw.sales"
 STAGING = "model.house_pricing.stg_sales"
@@ -212,3 +215,33 @@ def test_ci_page_refuses_what_it_cannot_draw():
     for extra in ({"if": "${{ always() }}"}, {"strategy": {}}):
         with pytest.raises(ValueError, match="explain"):
             ci_graph(two_jobs(**extra))
+
+
+@given(st.lists(st.tuples(st.sampled_from(TEST_GROUPS), st.text(st.sampled_from("測試 a|\\`\n"), max_size=12)), min_size=1, max_size=6),
+       st.randoms())
+def test_tests_page_has_one_row_per_file(purposes, random):
+    """任何說明文字都讓每個測試檔在自己的組別下恰好佔一列；檔案的排列順序不影響頁面。"""
+    files = [(f"test_{i}.py", repr(f"{group}｜保護{purpose}\n\nDetails.")) for i, (group, purpose) in enumerate(purposes)]
+    page = suite_document(dict(files))
+    listed, heading = [], None
+    for line in page.splitlines():
+        if line.startswith("## "):
+            heading = line[3:]
+        elif line.startswith("| ["):
+            # GitHub reads a pipe as the end of a cell unless an odd number of backslashes stands before it
+            assert len(re.findall(r"(?<!\\)(?:\\\\)*\|", line)) == 3
+            listed.append((heading, re.match(r"\| \[(\w+\.py)\]\(\.\./tests/\1\) \| 保護", line)[1]))
+    assert sorted(listed) == sorted((group, name) for (group, _), (name, _) in zip(purposes, files))
+    assert "Details." not in page
+    random.shuffle(files)
+    assert suite_document(dict(files)) == page
+
+
+def test_tests_page_refuses_a_file_that_does_not_say_what_it_protects():
+    """測試檔沒寫說明、沒寫組別或組別不存在時，產生器報錯，並一次列出所有這樣的檔案。"""
+    good = f'"""{TEST_GROUPS[0]}｜說明。"""'
+    bad = {"test_none.py": "x = 1", "test_no_group.py": '"""說明。"""', "test_unknown.py": '"""沒有這組｜說明。"""',
+           "test_only_group.py": f'"""{TEST_GROUPS[0]}｜"""'}
+    with pytest.raises(ValueError) as error:
+        suite_document({"test_good.py": good} | bad)
+    assert all(name in str(error.value) for name in bad) and "test_good.py" not in str(error.value)

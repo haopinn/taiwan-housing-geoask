@@ -1,4 +1,7 @@
-"""The served single model in the local MLflow registry, and aggregate monitoring of /api/ask estimates."""
+"""估價模型｜模型登錄後要升為 champion 才會上線，可以退回前一版，內容被改過就拒用；估價監測按天累計次數與區間寬度。
+
+The served single model in the local MLflow registry, and aggregate monitoring of /api/ask estimates.
+"""
 import json
 import sqlite3
 from argparse import Namespace

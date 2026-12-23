@@ -1,4 +1,7 @@
-"""Thumbs up/down on a pin-chat turn: one row per recorded turn, the last rating wins, bad bodies are refused."""
+"""問答｜每一輪問答只留最後一次評分，也只能評有紀錄的那一輪；格式不對或跨站的請求會拒絕，回饋文字不寫進 log。
+
+Thumbs up/down on a pin-chat turn: one row per recorded turn, the last rating wins, bad bodies are refused.
+"""
 from __future__ import annotations
 
 import json

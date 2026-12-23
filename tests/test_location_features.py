@@ -1,4 +1,7 @@
-"""Acceptance tests for research/location_features.py: point-in-time location features and the comparison that uses them."""
+"""研究回測｜區位特徵只用估價日當天已通車的車站與已公布的資料；比較各組特徵時，每個設定都預測同一批成交。
+
+Acceptance tests for research/location_features.py: point-in-time location features and the comparison that uses them.
+"""
 import json
 import math
 from datetime import date, timedelta

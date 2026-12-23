@@ -1,4 +1,7 @@
-"""Which tests a pull request runs (tests/conftest.py). Wrongly skipping one hides a broken change until main."""
+"""文件與 CI｜只改文件的 PR 只跑會讀文件的測試，其他改動一律全跑。
+
+Which tests a pull request runs (tests/conftest.py). Wrongly skipping one hides a broken change until main.
+"""
 import subprocess
 from pathlib import Path
 

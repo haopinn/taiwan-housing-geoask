@@ -44,6 +44,7 @@ uv run --locked --extra p0b python -m app.p0b           # P0b 私人服務（127
 - 特徵與評估要遵守 point-in-time：只用估價日之前已公開的資料。
 - 新模型要在 north-star §3 原則 6 的評估協定下與 baseline 比較後，才能取代 baseline。
 - 新增或修改 dbt 模型時附 data test（`schema.yml` 或 `dbt/tests/`）。CI 經 pytest 的 `test_parquet_dbt_pipeline` 在合成 fixture 上跑 `dbt build`（含 data tests），新模型的 data test 要在這份 fixture 上有資料可測；正式資料不進 Git，其 dbt test 只在本機 `run_lvr_pipeline` 跑。
+- 新增測試檔時，docstring 第一段寫 `組別｜在保護什麼`（一句中文；組別見 `scripts/generate_lineage.py` 的 `TEST_GROUPS`），`docs/tests.md` 由它產生；測試目的改了，這句一起改。
 - 測試檔會讀 `docs/` 或根目錄的 `.md` 時，加進 `tests/conftest.py` 的 `DOC_TESTS`，否則只改文件的 PR 會跳過它。
 - 研究數字要附樣本數、時間窗和評估協定；不要把 PoC 結果寫成一般結論。
 - 合併 PR 後要看 main 的 CI 結果；main 變紅時，先修好或 revert，再合併別的 PR。原因：PR 不必追上最新 main，各 PR 合在一起只有 main 的全跑測過。

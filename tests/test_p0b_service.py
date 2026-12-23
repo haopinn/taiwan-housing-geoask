@@ -1,3 +1,4 @@
+"""網站與公開範圍｜地圖與村里面板跟著上線的版本更新，沒有可用版本時回報錯誤、不洩漏路徑；其他網站送來的請求會拒絕，村里名稱不送給外部模型。"""
 import json
 from datetime import date
 import subprocess

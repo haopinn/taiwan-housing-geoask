@@ -1,4 +1,7 @@
-"""Acceptance tests for the hedonic regression and the estimate analysis."""
+"""估價模型｜線性迴歸（Ridge）算得出已知的影響方向與大小；沒勝過中位數或資料太少就不發布，截止日後的價格不影響模型。
+
+Acceptance tests for the hedonic regression and the estimate analysis.
+"""
 import json
 import math
 from datetime import date, timedelta

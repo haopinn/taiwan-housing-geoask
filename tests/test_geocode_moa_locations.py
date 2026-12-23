@@ -1,3 +1,4 @@
+"""地址與定位｜回傳地址相符、座標系正確，門牌才給座標；查詢不超過每日額度，中斷後接著做，結果不明的查詢不會重送。"""
 import contextlib
 import io
 import json

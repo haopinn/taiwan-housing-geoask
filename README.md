@@ -75,9 +75,9 @@ dbt 清理成交並合併門牌定位結果，測試全過後才換成新版本�
 
 [<img src="docs/architecture.png" width="592" alt="實價登錄轉為 Parquet，經門牌定位後供離線訓練與地圖查詢使用。問答流程依條件決定查詢、補問或拒答。">](docs/architecture.png)
 
-[架構圖原始碼](docs/architecture.mmd) · [完整資料流程](docs/data-flow.md) · [dbt Lineage](docs/dbt-lineage.md) · [LangGraph 問答流程](docs/langgraph.md) · [CI 流程](docs/ci.md) · [關鍵決策](docs/decisions.md)
+[架構圖原始碼](docs/architecture.mmd) · [完整資料流程](docs/data-flow.md) · [dbt Lineage](docs/dbt-lineage.md) · [LangGraph 問答流程](docs/langgraph.md) · [CI 流程](docs/ci.md) · [測試在保護什麼](docs/tests.md) · [關鍵決策](docs/decisions.md)
 
-更新資料依賴、問答流程或 CI 後，安裝 [dlin v0.4.0](https://github.com/eitsupi/dlin/releases/tag/v0.4.0)，執行 `uv run --locked --extra p0b python -m scripts.generate_lineage` 同步四份流程文件。CI 的 `Lineage` job 會檢查生成結果，`Test` job 執行 pytest，步驟與條件見 [CI 流程](docs/ci.md)；兩者都是 main 的 required checks。fork PR 請下載 `lineage-docs` artifact 更新文件。GitHub Actions 使用 `LINEAGE_BOT_TOKEN` secret（限定此 repo 的 fine-grained PAT，Contents: read/write），到期前需更新 token。
+更新資料依賴、問答流程、CI 或測試檔開頭的說明後，安裝 [dlin v0.4.0](https://github.com/eitsupi/dlin/releases/tag/v0.4.0)，執行 `uv run --locked --extra p0b python -m scripts.generate_lineage` 同步五份文件。CI 的 `Lineage` job 會檢查生成結果，`Test` job 執行 pytest，步驟與條件見 [CI 流程](docs/ci.md)；兩者都是 main 的 required checks。fork PR 請下載 `lineage-docs` artifact 更新文件。GitHub Actions 使用 `LINEAGE_BOT_TOKEN` secret（限定此 repo 的 fine-grained PAT，Contents: read/write），到期前需更新 token。
 
 ## 評估結果
 

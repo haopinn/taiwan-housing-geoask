@@ -1,3 +1,4 @@
+"""資料進來｜下載的 ZIP 缺檔、欄數不對，或歷史季包沒有成屋主檔時不收；同一份檔案只存一次，存檔後損壞會被發現。"""
 from __future__ import annotations
 
 import csv

@@ -1,4 +1,7 @@
-"""Acceptance tests for research/location_data.py: village demographics, interchanges and rail stations as tables."""
+"""研究回測｜村里人口、教育、所得與交流道、車站讀成一致的表，新舊格式的人口檔結果相同；每版資料都要有公布日與依據，缺了就報錯。
+
+Acceptance tests for research/location_data.py: village demographics, interchanges and rail stations as tables.
+"""
 import csv
 from datetime import date
 

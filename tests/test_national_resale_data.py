@@ -1,3 +1,4 @@
+"""研究回測｜全國成屋研究快照排除特殊關係、解約、版本衝突與沒有座標的成交，公開日算成交後 90 天；不改動來源，也不覆寫既有快照。"""
 import json
 import sqlite3
 from contextlib import closing

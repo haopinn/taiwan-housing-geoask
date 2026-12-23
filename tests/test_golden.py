@@ -1,4 +1,7 @@
-"""Checks the golden question set without an LLM: every expectation must be producible by Patch and merge."""
+"""問答｜問答題庫每一題的預期答案都是程式做得出來的查詢條件，題號不重複；寫錯的題目會被點名。
+
+Checks the golden question set without an LLM: every expectation must be producible by Patch and merge.
+"""
 from __future__ import annotations
 
 import json

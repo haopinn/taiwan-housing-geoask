@@ -1,4 +1,7 @@
-"""Acceptance tests for the remaining analyses: building types, totals, district comparison, age, new builds."""
+"""統計與圖表｜屋型、總價分布、同區比較、屋齡與新成屋占比的答案和人工算好的一致；樣本不足時不給統計值，附上的 SQL 重跑會得到同樣筆數。
+
+Acceptance tests for the remaining analyses: building types, totals, district comparison, age, new builds.
+"""
 import math
 from collections import Counter
 from contextlib import closing

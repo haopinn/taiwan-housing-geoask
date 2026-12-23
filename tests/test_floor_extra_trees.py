@@ -1,4 +1,7 @@
-"""Acceptance tests for research.floor_extra_trees: does a floor help, and is Extra Trees better than the served model?"""
+"""研究回測｜樓層文字讀成地面上最低的一層；比較樓層與 Extra Trees 時，每個設定都預測同一批成交，未公開的價格不影響預測。
+
+Acceptance tests for research.floor_extra_trees: does a floor help, and is Extra Trees better than the served model?
+"""
 import json
 import math
 from datetime import date, timedelta

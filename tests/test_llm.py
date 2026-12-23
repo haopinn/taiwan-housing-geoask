@@ -1,4 +1,7 @@
-"""The pydantic-ai classification layer, offline: retries, error mapping and the Pi transport."""
+"""問答｜模型回覆格式不對只重試一次，逾時、截斷或換成別的模型都算失敗；外部模型在沒有工具與金鑰的環境執行，錯誤原文不外洩。
+
+The pydantic-ai classification layer, offline: retries, error mapping and the Pi transport.
+"""
 from __future__ import annotations
 
 import json

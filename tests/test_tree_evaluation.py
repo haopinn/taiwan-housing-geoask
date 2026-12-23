@@ -1,4 +1,7 @@
-"""Acceptance tests for the single model's data and protocol: what it may see, when it may go live, what is published."""
+"""估價模型｜估價模型只用估價日前已公開的成交訓練與校準；沒通過驗證的類型不開放，成屋沒過就整個不能發布。
+
+Acceptance tests for the single model's data and protocol: what it may see, when it may go live, what is published.
+"""
 import hashlib
 import json
 import math

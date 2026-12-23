@@ -1,3 +1,4 @@
+"""地址與定位｜租賃檔與買賣檔分開存放，欄數或格式變了就拒絕；租賃門牌沿用已有的棟，新的棟才排進定位佇列。"""
 import contextlib
 import io
 import json

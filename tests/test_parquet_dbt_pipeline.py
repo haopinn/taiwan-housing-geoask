@@ -1,3 +1,4 @@
+"""資料進來｜合成的 ZIP 能轉成 Parquet，再通過 dbt build 與 data tests，算出的行政區成交筆數正確；重跑轉檔不會重做。"""
 from __future__ import annotations
 
 import csv

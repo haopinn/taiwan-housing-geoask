@@ -1,4 +1,7 @@
-"""Static contract of the multi-turn question panel. Rendering is checked in a real browser by the reviewer."""
+"""網站與公開範圍｜問答頁的必要元件都在，頁面程式不用會插入 HTML 的寫法；公開版頁面沒有單筆成交的入口，隱藏的分組會標明「少於 5 筆」。
+
+Static contract of the multi-turn question panel. Rendering is checked in a real browser by the reviewer.
+"""
 import json
 import re
 import shutil

@@ -1,3 +1,4 @@
+"""成交底表｜七位數的民國日期每一天都讀得對，其他文字一律當作沒有日期。"""
 from datetime import date
 
 from hypothesis import given, strategies as st

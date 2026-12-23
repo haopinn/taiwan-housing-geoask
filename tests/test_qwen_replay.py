@@ -1,4 +1,7 @@
-"""Qwen regression guard: CI replays recorded local-Qwen replies, with no GPU or network."""
+"""問答｜重播錄好的本機 Qwen 回覆，以前答對的題目現在仍要答對；提示詞、格式或取樣參數改了就要重錄，退步的重錄要明確接受才會取代基準。
+
+Qwen regression guard: CI replays recorded local-Qwen replies, with no GPU or network.
+"""
 from __future__ import annotations
 
 import json

@@ -1,3 +1,4 @@
+"""研究回測｜全國成屋回測看不到目標的成交價，也只用預測當時已公開的成交；附近地點不足時不給空間預測，地圖不顯示樣本太少的行政區。"""
 from datetime import date, timedelta
 from types import SimpleNamespace
 

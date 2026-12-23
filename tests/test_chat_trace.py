@@ -1,4 +1,7 @@
-"""The local chat trace: one row per turn, failures included, and a broken trace never breaks an answer."""
+"""問答｜每一輪問答都留下問題、模型訊息、步驟與 SQL，失敗的也留；紀錄寫入失敗時仍照常回答。
+
+The local chat trace: one row per turn, failures included, and a broken trace never breaks an answer.
+"""
 from __future__ import annotations
 
 import json

@@ -57,6 +57,8 @@ flowchart TB
 
 > On pull requests that only change documentation (docs/ or a Markdown file at the root), run only the tests that read it (DOC_TESTS). CI sets SKIP_UNAFFECTED_TESTS=true for pull requests only. Other pull requests, pushes to main and local runs test everything.
 
+每個測試檔在保護什麼，見 [測試在保護什麼](tests.md)。
+
 ## Lineage 產生器的測試
 
 說明取自 [tests/test_lineage.py](../tests/test_lineage.py) 各測試的 docstring。
@@ -72,3 +74,5 @@ flowchart TB
 | `test_ci_diagram_follows_the_conditions` | 隨機組合步驟與條件：沿著 CI 圖走到的步驟和結果，等於逐步判斷 `if` 的結果。 |
 | `test_ci_diagram_shows_what_follows_a_failed_job` | 前一個 job 失敗時，後面的 job 畫成跳過；它的 `if` 允許失敗後仍執行時，改畫出該條件的判斷。 |
 | `test_ci_page_refuses_what_it_cannot_draw` | `ci.yml` 出現沒解釋過的條件或設定時，產生器報錯，不會畫出錯的圖。 |
+| `test_tests_page_has_one_row_per_file` | 任何說明文字都讓每個測試檔在自己的組別下恰好佔一列；檔案的排列順序不影響頁面。 |
+| `test_tests_page_refuses_a_file_that_does_not_say_what_it_protects` | 測試檔沒寫說明、沒寫組別或組別不存在時，產生器報錯，並一次列出所有這樣的檔案。 |

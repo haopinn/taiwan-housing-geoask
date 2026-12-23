@@ -1,4 +1,7 @@
-"""Offline regressions for the opt-in P0b Qwen path."""
+"""問答｜本機 Qwen 判讀出的期間、半徑、市場與樓層，一律以問題原文為準；有衝突只重試一次，不會覆寫已存的條件。
+
+Offline regressions for the opt-in P0b Qwen path.
+"""
 import json
 from unittest.mock import Mock
 
