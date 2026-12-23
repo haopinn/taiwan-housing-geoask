@@ -1,4 +1,7 @@
-"""Acceptance tests for scripts.tree_model: one model for every kind of deal, exported to JSON, predicted with numpy only."""
+"""估價模型｜成屋、預售、租金共用一個模型，價格水準互不影響；匯出成 JSON 後預測與 scikit-learn 一致，沒見過的行政區或缺必要欄位時拒絕。
+
+Acceptance tests for scripts.tree_model: one model for every kind of deal, exported to JSON, predicted with numpy only.
+"""
 import json
 import math
 import sys

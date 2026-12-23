@@ -1,4 +1,4 @@
-"""Generate and check the lineage documents: a fresh, data-free dbt parse, the LangGraph chat graph and the CI workflow."""
+"""Generate and check the lineage documents: a fresh, data-free dbt parse, the LangGraph chat graph, the CI workflow and what each test file protects."""
 from __future__ import annotations
 
 import argparse
@@ -76,6 +76,8 @@ CI_JOB_CONDITIONS = {
 }
 CI_JOB_KEYS = {"name", "if", "needs", "runs-on", "timeout-minutes", "steps"}
 CI_STEP_KEYS = {"name", "id", "if", "uses", "with", "run", "env", "shell"}
+# Sections of the tests page, along the data flow. A test file names its own: its docstring starts with 組別｜在保護什麼.
+TEST_GROUPS = ("資料進來", "地址與定位", "成交底表", "估價模型", "研究回測", "統計與圖表", "問答", "網站與公開範圍", "文件與 CI")
 
 
 def manifest_graph(manifest: dict) -> tuple[dict, set[tuple[str, str]]]:
@@ -292,8 +294,28 @@ def ci_document(workflow: dict, conftest: str, tests: str) -> str:
             + "```mermaid\n" + ci_graph(workflow) + "```\n\n"
             + "## Test 跑哪些測試\n\n取自 [tests/conftest.py](../tests/conftest.py)：\n\n> "
             + " ".join(ast.get_docstring(ast.parse(conftest)).split()) + "\n\n"
+            + "每個測試檔在保護什麼，見 [測試在保護什麼](tests.md)。\n\n"
             + "## Lineage 產生器的測試\n\n說明取自 [tests/test_lineage.py](../tests/test_lineage.py) 各測試的 docstring。\n\n"
             + "| 測試 | 驗什麼 |\n|---|---|\n" + checks)
+
+
+def suite_document(files: dict[str, str]) -> str:
+    """One row per test file (path under tests/ and source): the first paragraph of its docstring, in the section it names."""
+    sections, refused = {group: "" for group in TEST_GROUPS}, []
+    for name, source in sorted(files.items()):
+        first = re.split(r"\n\s*\n", ast.get_docstring(ast.parse(source)) or "")[0]
+        group, _, purpose = " ".join(first.split()).partition("｜")
+        if group not in sections or not purpose:
+            refused.append(name)
+            continue
+        cell = purpose.strip().replace("\\", "\\\\").replace("|", "\\|")
+        sections[group] += f"| [{name}](../tests/{name}) | {cell} |\n"
+    if refused:
+        raise ValueError(f"tests/ {', '.join(refused)}: start the docstring with 組別｜在保護什麼; 組別 is one of {'、'.join(TEST_GROUPS)}")
+    return ("# 測試在保護什麼\n\n" + INSTRUCTION
+            + "每個測試檔一列，照資料流排。說明取自各檔開頭的 docstring，由寫測試的人維護；CI 只檢查本頁與它一致。"
+            + "何時會跑見 [CI 流程](ci.md)。\n"
+            + "".join(f"\n## {group}\n\n| 測試檔 | 在保護什麼 |\n|---|---|\n{rows}" for group, rows in sections.items() if rows))
 
 
 def sync_documents(generated: dict[str, str], directory: Path, *, check: bool) -> int:
@@ -320,7 +342,9 @@ def generate() -> dict[str, str]:
     others = {"langgraph.md": chat_document(Conversation(None, None, None).graph, route,
                                             inspect.getdoc(Conversation), chat_examples()),
               "ci.md": ci_document(yaml.safe_load(read(".github/workflows/ci.yml")), read("tests/conftest.py"),
-                                   read("tests/test_lineage.py"))}
+                                   read("tests/test_lineage.py")),
+              "tests.md": suite_document({path.relative_to(ROOT / "tests").as_posix(): path.read_text(encoding="utf-8")
+                                          for path in (ROOT / "tests").rglob("test_*.py")})}
     version = subprocess.check_output(["dlin", "--version"], text=True).strip()
     if version != DLIN_VERSION:
         raise ValueError(f"Expected {DLIN_VERSION}; found {version}")

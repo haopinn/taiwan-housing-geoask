@@ -1,4 +1,7 @@
-"""Acceptance tests for serving the single model: homes, rents and presale through one parameter."""
+"""估價模型｜網站給的估價與批次計算同值，區間一定包含估價；沒給樓層時區間較寬並提醒補上，沒通過驗證的類型會說明不開放。
+
+Acceptance tests for serving the single model: homes, rents and presale through one parameter.
+"""
 import json
 import math
 

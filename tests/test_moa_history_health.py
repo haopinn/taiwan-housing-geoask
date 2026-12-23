@@ -1,3 +1,4 @@
+"""地址與定位｜地號歷史服務的健康檢查能認出座標系、中心點或多邊形有問題的結果，而且只讀不寫。"""
 import json
 import tempfile
 import unittest

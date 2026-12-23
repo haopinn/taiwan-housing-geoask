@@ -1,4 +1,6 @@
-"""The public instance sends aggregates only (north-star principle 8): no single deal, and every statistic has n >= 5.
+"""網站與公開範圍｜公開網站不送出單筆成交：不到 5 筆就不給價格統計；放進誘餌成交實測，它的地址、總價與位置不出現在任何回應。
+
+The public instance sends aggregates only (north-star principle 8): no single deal, and every statistic has n >= 5.
 
 The bait test builds a real synthetic Silver build with a few sparse deals that carry unmistakable values, starts the
 service through main() with the public options, and looks for those values in everything the service answers.

@@ -1,4 +1,6 @@
-"""Synthetic SQLite tests for MOA village cache: writer atomicity, P0b cache fallback, dedup and live refresh.
+"""地址與定位｜門牌座標與所屬村里一起寫入，寫不成就一起退回；重跑補村里時，座標沒變的不重寫。
+
+Synthetic SQLite tests for MOA village cache: writer atomicity, P0b cache fallback, dedup and live refresh.
 
 No network: the autouse fixture refuses socket connects. Fixtures are synthetic and use the real schema
 created by scripts.geocode_moa_locations.prepare.

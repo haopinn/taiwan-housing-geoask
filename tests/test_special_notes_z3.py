@@ -1,4 +1,6 @@
-"""Z3 checks of the special-note rule over the words in the dbt seed. It proves string logic, not what a note means.
+"""成交底表｜用 Z3 證明特殊交易的備註規則：清單內的一般備註怎麼組合都不會誤判，最初核准要排除的仍然排除；dbt 的判斷與規則一致。
+
+Z3 checks of the special-note rule over the words in the dbt seed. It proves string logic, not what a note means.
 
 The rule: a special word leaves a deal out; a kin word does too, unless a transfer word stands in the same note.
 """

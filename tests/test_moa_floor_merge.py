@@ -1,3 +1,4 @@
+"""地址與定位｜同一棟各樓層的舊紀錄併成一筆，成交連結不遺失，查到過座標的棟仍有座標；重跑不再改變。"""
 import contextlib
 import io
 import sqlite3

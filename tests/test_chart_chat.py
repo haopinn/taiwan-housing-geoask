@@ -1,4 +1,7 @@
-"""Multi-turn chart regression tests for the pin chat: create_chart runs inside analyze on the same connection."""
+"""問答｜追問只改圖表被提到的部分，其他還適用的設定保留；做不出來的圖會說明原因，並保留上一張圖的設定。
+
+Multi-turn chart regression tests for the pin chat: create_chart runs inside analyze on the same connection.
+"""
 import re
 
 import pytest

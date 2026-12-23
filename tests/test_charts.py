@@ -1,4 +1,7 @@
-"""Acceptance tests for app.charts. Expected values are worked out by hand from the fixtures in test_analysis_query."""
+"""統計與圖表｜直方圖、走勢與散點圖的數字和人工算好的答案一致；不安全或寫錯的公式在查詢前就拒絕。
+
+Acceptance tests for app.charts. Expected values are worked out by hand from the fixtures in test_analysis_query.
+"""
 import json
 import sys
 import types

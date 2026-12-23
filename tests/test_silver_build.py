@@ -1,4 +1,7 @@
-"""P2a Silver: the dbt deal book reproduces the Python deal book row for row, on edge cases chosen to break it."""
+"""成交底表｜dbt 算出的成交底表與凍結的舊 Python 結果逐列一致，同一份輸入重建會得到相同結果；建置失敗不會換掉使用中的版本。
+
+P2a Silver: the dbt deal book reproduces the Python deal book row for row, on edge cases chosen to break it.
+"""
 import hashlib
 import json
 import sqlite3

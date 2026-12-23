@@ -1,4 +1,7 @@
-"""Acceptance tests for rents in the deal book: which leases count, their unit, and that they never touch sale numbers."""
+"""成交底表｜只有一般的整戶住宅租約算進租金，社會住宅、分租與特殊關係都排除；單位是每坪每月，而且不影響買賣統計。
+
+Acceptance tests for rents in the deal book: which leases count, their unit, and that they never touch sale numbers.
+"""
 import tempfile
 from datetime import date
 from pathlib import Path

@@ -1,3 +1,4 @@
+"""地址與定位｜TGOS 試點只採完全比對的座標；預設試跑不連網，正式查詢有間隔並沿用已查過的結果，被限流就停。"""
 from __future__ import annotations
 
 import io

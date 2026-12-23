@@ -1,4 +1,7 @@
-"""The deals behind one dot on the map: shown on hover and on double-click."""
+"""網站與公開範圍｜點地圖上的一點會列出該點的所有成交，新的在前；缺的欄位不顯示也不猜，出錯時不洩漏路徑。
+
+The deals behind one dot on the map: shown on hover and on double-click.
+"""
 import polars as pl
 import pytest
 from fastapi.testclient import TestClient

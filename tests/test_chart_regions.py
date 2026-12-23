@@ -1,4 +1,7 @@
-"""Synthetic tests for app.chart_regions. No real data is read; expected values are worked out by hand."""
+"""統計與圖表｜各行政區與 500 公尺方格的房價年均漲幅、租金報酬率和人工算好的一致；不到 20 筆的不列入並註明原因，只採用資料完整的年份。
+
+Synthetic tests for app.chart_regions. No real data is read; expected values are worked out by hand.
+"""
 import itertools
 from datetime import date
 from pathlib import Path

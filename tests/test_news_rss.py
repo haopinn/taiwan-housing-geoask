@@ -1,3 +1,4 @@
+"""資料進來｜同一來源的每則新聞或公告只存一次，保留第一次看到的版本；一個來源壞掉不影響其他來源，可能漏收時會標示。"""
 import contextlib
 import io
 import json

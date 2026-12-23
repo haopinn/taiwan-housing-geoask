@@ -1,4 +1,7 @@
-"""Acceptance tests for app.analysis_chat and POST /api/ask."""
+"""問答｜多輪對話每次只改使用者說到的條件，不支援或失敗的問題不動原本的查詢；每個回答都附八項依據，座標不送給外部模型。
+
+Acceptance tests for app.analysis_chat and POST /api/ask.
+"""
 import copy
 import json
 import subprocess

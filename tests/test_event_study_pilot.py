@@ -1,4 +1,7 @@
-"""The event study recovers a known jump, rejects a pre-trend and keeps contaminated towns out of the controls."""
+"""研究回測｜事件研究找得回已知的漲幅，沒有變化時不會算出漲幅；事件前走勢不平行的不採計，受影響的行政區不當對照組。
+
+The event study recovers a known jump, rejects a pre-trend and keeps contaminated towns out of the controls.
+"""
 from datetime import date
 
 import numpy as np

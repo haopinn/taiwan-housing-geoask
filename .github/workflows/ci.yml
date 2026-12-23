@@ -40,7 +40,7 @@ jobs:
         id: lineage
         run: |
           uv run --locked --extra p0b python -m scripts.generate_lineage
-          if [ -n "$(git status --porcelain -- docs/data-flow.md docs/dbt-lineage.md docs/langgraph.md docs/ci.md)" ]; then
+          if [ -n "$(git status --porcelain -- docs/data-flow.md docs/dbt-lineage.md docs/langgraph.md docs/ci.md docs/tests.md)" ]; then
             echo 'drift=true' >> "$GITHUB_OUTPUT"
           fi
 
@@ -54,6 +54,7 @@ jobs:
             docs/dbt-lineage.md
             docs/langgraph.md
             docs/ci.md
+            docs/tests.md
           if-no-files-found: error
 
       - name: Commit the regenerated files to the PR (the new run that this starts can pass)
@@ -68,7 +69,7 @@ jobs:
           PR_BRANCH: ${{ github.event.pull_request.head.ref }}
         shell: bash
         run: |
-          jq -n --rawfile overview docs/data-flow.md --rawfile lineage docs/dbt-lineage.md --rawfile langgraph docs/langgraph.md --rawfile ci docs/ci.md \
+          jq -n --rawfile overview docs/data-flow.md --rawfile lineage docs/dbt-lineage.md --rawfile langgraph docs/langgraph.md --rawfile ci docs/ci.md --rawfile tests docs/tests.md \
             '{query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }", variables: {input: {
               branch: {repositoryNameWithOwner: env.GITHUB_REPOSITORY, branchName: env.PR_BRANCH},
               expectedHeadOid: env.PR_HEAD,
@@ -77,7 +78,8 @@ jobs:
                 {path: "docs/data-flow.md", contents: ($overview | @base64)},
                 {path: "docs/dbt-lineage.md", contents: ($lineage | @base64)},
                 {path: "docs/langgraph.md", contents: ($langgraph | @base64)},
-                {path: "docs/ci.md", contents: ($ci | @base64)}
+                {path: "docs/ci.md", contents: ($ci | @base64)},
+                {path: "docs/tests.md", contents: ($tests | @base64)}
               ]}
             }}}' | gh api graphql --input - --jq '.data.createCommitOnBranch.commit.oid'
 

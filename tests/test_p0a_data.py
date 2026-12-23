@@ -1,3 +1,4 @@
+"""資料進來｜早期（P0a）的定位快照雜湊不符、鍵重複或經緯度對調時拒絕計算；資料列的順序不影響結果。"""
 import json
 import sqlite3
 import tempfile

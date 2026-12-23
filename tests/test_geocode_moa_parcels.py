@@ -1,3 +1,4 @@
+"""地址與定位｜地號要與回傳的段名、母子號相符才給中心點與多邊形；限流、連續出錯或憑證失效就停下，憑證不會跟著轉址送出。"""
 import contextlib
 import io
 import json

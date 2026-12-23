@@ -1,4 +1,7 @@
-"""Acceptance tests for app.analysis_query. Expected values are worked out by hand."""
+"""統計與圖表｜成交筆數與中位數和人工算好的答案一致，附上的 SQL 重跑會得到同樣筆數；樣本太少不給中位數，預售與特殊交易不混入成屋統計。
+
+Acceptance tests for app.analysis_query. Expected values are worked out by hand.
+"""
 import hashlib
 import json
 import tempfile

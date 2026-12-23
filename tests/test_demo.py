@@ -1,4 +1,7 @@
-"""The public demo must keep serving the numbers its own self-check expects."""
+"""網站與公開範圍｜demo 的數字和它自我檢查的預期一致；地圖、村里、落釘與問答讀同一個版本，換版時一起換，同一次請求不會混到兩版。
+
+The public demo must keep serving the numbers its own self-check expects.
+"""
 import polars as pl
 from fastapi.testclient import TestClient
 

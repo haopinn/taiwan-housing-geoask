@@ -1,3 +1,4 @@
+"""資料進來｜回補的季度範圍頭尾都算，也會正確跨年；格式不對或起點晚於終點時拒絕。"""
 from __future__ import annotations
 
 import unittest

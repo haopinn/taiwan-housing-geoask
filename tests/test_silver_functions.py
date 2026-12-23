@@ -1,4 +1,6 @@
-"""Hypothesis: the Silver DuckDB macros agree with the Python rules the deal book was built with, on any text.
+"""成交底表｜用隨機文字比對：dbt 清理文字、數字、民國日期、屋齡與樓層的結果都與 Python 規則相同；使用分區的分類不受「原屬」分區影響。
+
+Hypothesis: the Silver DuckDB macros agree with the Python rules the deal book was built with, on any text.
 
 The reference functions below are verbatim copies of the Python cleaning helpers (scripts/pin_valuation_data.py before
 P2a), kept here as the oracle once the Python path is gone.

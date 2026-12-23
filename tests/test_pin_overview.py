@@ -1,4 +1,7 @@
-"""The summary shown as soon as a pin is placed: the same located deals the chat counts."""
+"""統計與圖表｜落釘後的摘要和問答算的是同一批成交：1 公里內、2017 年起、有座標的成屋；預售屋另列一條。
+
+The summary shown as soon as a pin is placed: the same located deals the chat counts.
+"""
 from datetime import date
 
 import pytest

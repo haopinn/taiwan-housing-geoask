@@ -1,3 +1,4 @@
+"""地址與定位｜樓層不同或路段數字寫法不同，仍算同一個門牌；「之N」不同就分開，分不清樓層的寫法整串保留、不猜。"""
 import unicodedata
 import unittest
 
