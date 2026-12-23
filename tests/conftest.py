@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-DOC_TESTS = ("test_analysis_page.py",)   # test files that read docs/ or a Markdown file at the repository root
+DOC_TESTS = ("test_docs.py",)   # test files that read docs/ or a Markdown file at the repository root
 
 
 def is_documentation(path: str) -> bool:

@@ -4,13 +4,19 @@
 
 [![CI](https://github.com/haopinn/taiwan-housing-geoask/actions/workflows/ci.yml/badge.svg)](https://github.com/haopinn/taiwan-housing-geoask/actions/workflows/ci.yml)
 
-**附近有幾成房子在 1,500 萬元內成交？**
+**附近有幾成房子在 1,500 萬元內成交？換了屋型，預算有沒有被忘掉？**
 
-在地圖上選個位置，問完這題再追問「只看住宅大樓」。系統會沿用預算，重新計算成交占比。展開 **Analysis Evidence**，就能核對查詢範圍、樣本數和實際執行的 SQL。
+[**開啟線上地圖（實驗版）**](https://pinchu.haopinnn.dev) · [看操作影片](docs/screenshots/pin-charts.gif) · [本機試玩](#本機試玩) · [關鍵決策](docs/decisions.md) · [評估結果](#評估結果)
+
+1. 按「落釘調查」，在台北市區點一下。
+2. 問 `1500萬能涵蓋多少？`，再問 `只看住宅大樓`。
+3. 展開 **Analysis Evidence**，看哪個條件沿用、樣本怎麼變，以及實際執行的 SQL。
+
+<sub>線上版會保存問題、圖釘位置與回饋，請勿輸入個資。期間可選近 1–60 個月或 2017 年起，半徑 500 公尺或 1 公里。服務架在家用主機上，連不上時請看影片或用本機試玩。</sub>
+
+> **In English:** Ask about Taiwan housing prices on a map, then change one condition and see how the sample changes. The language model only decides which conditions changed; code writes the SQL, computes every number and shows its evidence. dbt builds 1.5 million public sale, presale and rental records into a tested, versioned dataset. Price estimates for existing homes miss by 13.7% on average (44,756 sales, four time-based tests, floor given).
 
 我用內政部實價登錄資料做了一張互動地圖，可以查歷史成交、比較房價走勢，也能估算房價和租金。語言模型負責理解問題，程式負責查詢、統計和估價。
-
-[本機試玩](#本機試玩) · [四個技術案例](#四個技術案例) · [系統架構](#系統架構) · [評估結果](#評估結果)
 
 ![先比較圖釘附近與行政區的年度房價走勢，再改看每季，最後查看跨區散點圖和 SQL](docs/screenshots/pin-charts.gif)
 
@@ -65,11 +71,11 @@ uv run --locked --extra p0b --with pytest python -m scripts.demo
 
 ## 系統架構
 
-dbt 核對來源與暫存表的筆數，地圖和問答服務直接讀取 Parquet 與門牌定位結果。資料足夠時，程式可以查詢成交、繪圖或估價。若估價時漏了坪數，系統會先請你補充。
+dbt 清理成交並合併門牌定位結果，測試全過後才換成新版本。地圖和問答服務讀取同一個版本。資料足夠時，程式可以查詢成交、繪圖或估價。若估價時漏了坪數，系統會先請你補充。
 
 [<img src="docs/architecture.png" width="592" alt="實價登錄轉為 Parquet，經門牌定位後供離線訓練與地圖查詢使用。問答流程依條件決定查詢、補問或拒答。">](docs/architecture.png)
 
-[架構圖原始碼](docs/architecture.mmd) · [完整資料流程](docs/data-flow.md) · [dbt Lineage](docs/dbt-lineage.md) · [專案里程碑](docs/north-star.md) · [驗收紀錄](docs/phase-path.md)
+[架構圖原始碼](docs/architecture.mmd) · [完整資料流程](docs/data-flow.md) · [dbt Lineage](docs/dbt-lineage.md) · [關鍵決策](docs/decisions.md)
 
 更新資料依賴後，安裝 [dlin v0.4.0](https://github.com/eitsupi/dlin/releases/tag/v0.4.0)，執行 `uv run --locked python -m scripts.generate_lineage` 同步兩張流程圖。CI 的 `Lineage` job 會檢查生成結果，通過後才執行 `Test` job（pytest）；兩者都是 main 的 required checks。圖表有差異時，`Lineage` 失敗且 `Test` 跳過。同 repo 的 PR 會由自動維護流程更新兩張圖並觸發 CI；fork PR 請下載 `lineage-docs` artifact 更新圖表。GitHub Actions 使用 `LINEAGE_BOT_TOKEN` secret（限定此 repo 的 fine-grained PAT，Contents: read/write），到期前需更新 token。
 
@@ -77,7 +83,7 @@ dbt 核對來源與暫存表的筆數，地圖和問答服務直接讀取 Parque
 
 ### 資料規模
 
-買賣主檔從 2023 年第 1 季到 2026 年第 3 季共 [1,307,345 筆](research/taiwan-housing-spatiotemporal-valuation.md)（去重前），另有 2017–2022 年的歷史資料。截至 2026-12-16，買賣與租賃資料共 493,903 棟建物，其中 [189,249 棟完成定位](docs/north-star.md#4-里程碑)（38.3%）；2017–2022 年的歷史門牌尚未排入定位，只沿用既有結果。附近行情只涵蓋已定位的成交。
+買賣主檔從 2023 年第 1 季到 2026 年第 3 季共 [1,307,345 筆](research/taiwan-housing-spatiotemporal-valuation.md)（去重前），另有 2017–2022 年的歷史資料。截至 2026-12-16，買賣與租賃資料共 493,903 棟建物，其中 189,249 棟完成定位（38.3%）；2017–2022 年的歷史門牌尚未排入定位，只沿用既有結果。附近行情只涵蓋已定位的成交。
 
 ### 估價誤差
 
@@ -108,16 +114,18 @@ dbt 核對來源與暫存表的筆數，地圖和問答服務直接讀取 Parque
 
 ### 問答能否保留正確的條件？
 
-[2026-12-10 的問答評測](evals/text_to_sql/RESULTS.md#加入租金與預售後2026-12-10)包含 18 題單輪問題和 21 輪對話。使用 GPT-6 Luna 測試一次，**39 輪中有 31 輪**正確辨識意圖並保留完整查詢條件。這次只測條件解析，沒有檢查最終數字或圖表。
+公開站用本機 Qwen 3.5 4B 解析問題。[題庫](research/local_qwen_pin_poc.md#改用-pydantic-ai-與-pydantic-evals2026-12-15) 88 輪在 2026-12-15 連跑三次，每次都正確辨識條件。這些題目在調整時都看過，不能代表新問題的表現。
 
-其中六輪錯誤都源自切換到租金時遺失估價條件。修改提示詞後尚未重跑完整題庫。另兩輪把住宅大樓和華廈混在一起。題庫和提示詞由同一個 AI 助手撰寫，結果仍需獨立驗證。
+**新問題就沒有這麼好。** 2026-12-23 以 AI 模擬訪客，在公開站問了 30 輪。其中 4 輪答非所問：問預算占比卻回總價中位數，問逐年筆數卻只給合計。另有 3 輪因條件不支援（指定曆年、半徑 300 公尺）被退回。目前[程式檢查](tests/test_analysis_chat.py)能攔下這兩類錯誤的常見問法，換個說法仍可能答錯，例如「總價在 2,000 萬以內的占幾成」。30 輪尚未全部重跑。
+
+較早的 GPT-6 Luna 評測見[題庫結果](evals/text_to_sql/RESULTS.md)。
 
 ## 實作細節
 
 <details>
 <summary>三輪問答如何改變查詢條件？</summary>
 
-正式服務由 [LangGraph](app/analysis_chat.py) 管理對話，透過 Pi 呼叫語言模型。程式只接受預先定義的欄位，依分析類型選擇[查詢](app/analysis_query.py)或[圖表工具](app/charts.py)。模型可以擷取預算等數字，不能直接執行 SQL。試玩版使用相同的後續流程，畫面雖保留模型名稱，實際由固定問句決定條件。
+正式服務由 [LangGraph](app/analysis_chat.py) 管理對話。公開站呼叫本機 Qwen，私人實例預設透過 Pi 呼叫 GPT-6 Luna。程式只接受預先定義的欄位，依分析類型選擇[查詢](app/analysis_query.py)或[圖表工具](app/charts.py)。模型可以擷取預算等數字，不能直接執行 SQL。試玩版使用相同的後續流程，畫面雖保留模型名稱，實際由固定問句決定條件。
 
 以下是同一段試玩對話的查詢紀錄節錄。每次都在第一個合成村里的中心附近提問。
 
@@ -149,10 +157,10 @@ dbt 核對來源與暫存表的筆數，地圖和問答服務直接讀取 Parque
 <details>
 <summary>明天重跑，能得到一樣的答案嗎？</summary>
 
-可核對當次查詢的算法與樣本數，但門牌定位持續更新，每次查詢沒有另存完整的定位快照。因此，即使成交檔不變，隔天重算的結果仍可能不同。
+同一個資料版本重答同一題，算法與樣本都相同。每日 build 會納入新的定位結果，所以隔天的數字可能不同。每個 build 都有 ID，並記錄輸入檔與定位匯出檔的 SHA-256。最新 7 個通過測試的 build 會保留，但目前還沒有指令能指定舊 build 重答。
 
 - [買賣](scripts/moa_location_releases.txt)與[租賃](scripts/moa_rent_releases.txt)各有一份納入版本控制的批次清單。新增季包可能改變預售登錄與推估公開日。
-- [村里查詢](app/live.py)的 `revision` 用來辨識同一服務行程、同一範圍的讀取結果。服務重啟後會改變。自訂圖表另算內容雜湊，只寫入日誌。
+- 地圖與問答回應裡的 `revision` 就是 [build ID](app/silver.py)。自訂圖表另算內容雜湊，只寫入日誌。
 - [模型驗證和發布](scripts/tree_model.py)會分別讀取當下的定位資料。回測驗證的是估價方法，發布時會重新訓練。
 
 </details>
@@ -207,11 +215,11 @@ uv run --locked python -m http.server 8085 --bind 127.0.0.1 --directory "data/wa
 | [dbt](dbt/) | 來源資料整理、資料品質測試與彙總表 |
 | [app](app/) | FastAPI 服務、MapLibre 地圖與 LangGraph 問答 |
 | [research](research/) | 空間統計、回測與模型比較 |
-| [evals](evals/) | 問答題庫與 AI 助手遵循專案規則的評測 |
-| [docs](docs/) | 架構、里程碑與設計決策 |
+| [evals](evals/) | 問答題庫與評測結果 |
+| [docs](docs/) | 架構、資料流程與關鍵決策 |
 | [tests](tests/) | 合成資料與自動化測試 |
 
-開發過程使用 Claude Code、Codex 和 Pi 協作。[專案規則](AGENTS.md)與[規則遵循評測](evals/north_star/RESULTS.md)均收錄在此。
+開發過程使用 Claude Code、Codex 和 Pi 協作。[專案規則](AGENTS.md)收錄在此，分工見[關鍵決策](docs/decisions.md#7-與-coding-agent-的分工)。
 
 ## 資料來源與授權
 

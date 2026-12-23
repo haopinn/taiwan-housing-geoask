@@ -65,8 +65,6 @@ def test_rows_chart_contract(page):
         assert kept in script
     assert "chart.revision" not in script and "樣本不足" in script
     assert "open = false" in script and "chart.excluded" in script
-    for name in ("phase-path.md", "north-star.md"):
-        assert "create_chart" in (Path(__file__).resolve().parents[1] / "docs" / name).read_text(encoding="utf-8")
 
 
 def test_feedback_controls_contract(page):

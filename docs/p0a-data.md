@@ -1,6 +1,6 @@
 # P0a 資料層：固定切片與季度統計
 
-> P0a 服務（`app.p0a`）已於 2026-12-16 移除；`scripts.p0a_data` 仍供 `scripts.p0b_data` 使用。下文「地圖服務的即時讀取」描述的是已移除的服務，保留供[決策紀錄](decision-log.md)查閱。
+> P0a 服務（`app.p0a`）已於 2026-12-16 移除；`scripts.p0a_data` 仍供 `scripts.p0b_data` 使用。下文「地圖服務的即時讀取」描述的是已移除的服務，保留供查閱。
 
 `python -m scripts.p0a_data` 使用現有 dbt staging SQL、DuckDB 與 MOA SQLite 的唯讀交易。`pin` 從同一讀取交易匯出兩張表到新目錄，保存 SHA-256；不碰共用匯出檔或呼叫外部服務。目錄已存在時拒絕覆寫。摘要執行時重新驗證兩個 hash；成交 Parquet hash 也在輸出中，重跑時須核對它與原值相同。
 
