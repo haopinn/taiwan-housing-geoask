@@ -66,7 +66,7 @@ AREA_DIMS = {
     "price_cagr": {"%": 1}, "gross_rental_yield": {"%": 1},
     "price_wan_ping": {"萬元": 1, "坪": -1}, "rent_per_ping": {"元": 1, "坪": -1, "月": -1},
 }
-AREA_FORMULA_FIELDS = NUMERIC + tuple(AREA_FIELDS)
+AREA_FORMULA_FIELDS = tuple(dict.fromkeys((*NUMERIC, *AREA_FIELDS)))
 AREA_ONLY_FIELDS = AREA_FIELDS.keys() - FIELDS.keys()
 
 

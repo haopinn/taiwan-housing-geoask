@@ -11,7 +11,7 @@ from hypothesis import given, settings, strategies as st
 from pydantic import ValidationError
 
 from app.analysis_query import open_connection
-from app.charts import MAX_CONSTANT, NUMERIC, ChartRequest, _fields_in, create_chart, parse_formula
+from app.charts import AREA_FIELDS, AREA_FORMULA_FIELDS, MAX_CONSTANT, NUMERIC, ChartRequest, _fields_in, create_chart, parse_formula
 from test_analysis_query import PLACE, TODAY, X, Y, book, deal, points, query
 from test_chart_regions import PLACE as REGION_PLACE, connect, sale
 
@@ -156,6 +156,13 @@ def test_area_fields_are_refused_at_local_grain_and_unknown_fields_are_helpful()
         build({"kind": "scatter", "x": "price_cagr", "y": "total_wan", "scope": "district"})
     with pytest.raises(ValueError, match="公式不能使用「bogus」"):
         build({"kind": "scatter", "x": "area_ping", "y": "total_wan / bogus", "scope": "district"})
+
+
+def test_area_formula_error_lists_each_field_once():
+    with pytest.raises(ValueError) as error:
+        parse_formula("bogus", AREA_FORMULA_FIELDS)
+    listed = str(error.value).split("可用欄位：")[1].rstrip("。").split("、")
+    assert set(listed) == {*NUMERIC, *AREA_FIELDS} and len(listed) == len(set(listed))
 
 
 def test_bars_by_building_type_count():

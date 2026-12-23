@@ -784,12 +784,12 @@ class Conversation:
                 "status": "clarify" if missing_text(current) else None, **kept}
 
     def _query(self, state: State) -> dict:
-        """依條件查成交統計或估價。圖釘不在臺灣本島設 `outside`。"""
+        """依條件查成交統計或估價，查到設 `answered`；圖釘不在臺灣本島設 `outside`。"""
         result = self.run_query(state["current"], state["longitude"], state["latitude"], self.today())
         return {"result": result, "status": "outside" if result is None else "answered"}
 
     def _create_chart(self, state: State) -> dict:
-        """依條件查資料並產生圖表。圖表設定無效設 `clarify`，並還原上一輪條件；圖釘不在臺灣本島設 `outside`。"""
+        """依條件查資料並產生圖表，成功設 `answered`；圖表設定無效設 `clarify`，並還原上一輪條件；圖釘不在臺灣本島設 `outside`。"""
         try:
             result = self.run_query(state["current"], state["longitude"], state["latitude"], self.today())
         except ValueError as error:  # invalid chart: no plot, and the previous good query stays in effect
