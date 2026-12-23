@@ -375,6 +375,19 @@
      }
     }
    }
+  },
+  {
+   "id": "live-01",
+   "question": "這附近 500 公尺內，近一年成屋總價在 2,000 萬以內的占幾成？",
+   "expect": {
+    "intent": "query",
+    "query": {
+     "analysis": "budget",
+     "months": 12,
+     "radius_m": 500,
+     "budget_wan": 2000
+    }
+   }
   }
  ],
  "dialogues": [
