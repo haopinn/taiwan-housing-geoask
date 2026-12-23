@@ -99,7 +99,7 @@ def test_record_lists_flaky_turns():
 
 
 def test_each_set_is_one_dataset_case_per_question_or_dialogue():
-    for name, count in (("golden.json", 54), ("qwen_checks.json", 29), ("qwen_recheck.json", 12)):
+    for name, count in (("golden.json", 55), ("qwen_checks.json", 29), ("qwen_recheck.json", 12)):
         with patch.object(run_eval, "GOLDEN", run_eval.GOLDEN.with_name(name)):
             cases = run_eval.dataset("merge", None).cases
         assert sum(len(case.inputs["turns"]) for case in cases) == count
