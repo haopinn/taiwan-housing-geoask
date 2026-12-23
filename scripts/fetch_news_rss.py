@@ -1,7 +1,7 @@
 """Collect news and notice RSS/CSV feeds into a private SQLite store (data/news/rss.sqlite, mode 0600).
 
 Each run fetches every feed once, keeps the first version of each item it sees, and records one fetches row per feed.
-Run every hour by systemd (house-pricing-news-rss.timer); the DAILY feeds are asked once a day. The command prints counts only, never titles or links.
+Run every hour by systemd (house-pricing-news-rss.timer); the DAILY feeds are asked until they answer, once a day. The command prints counts only, never titles or links.
 """
 from __future__ import annotations
 
@@ -31,8 +31,8 @@ FEEDS: dict[str, str] = {
 }
 # The other notices on this board name private people (court, debt, death), so they are counted and never written.
 KEEP: dict[str, re.Pattern[str]] = {"taipei_bulletin": re.compile("都市更新|都更|都市計畫|都市設計|徵收|重劃|地上權|容積|危老")}
-# These reach back over a year, so a missed day loses nothing: ask once a day, and a failure does not fail the run. The
-# central bank's 3 MB feed takes about 30 s and sometimes never answers.
+# These reach back over a year, so a missed day loses nothing: ask once a day, again an hour after a failure, and a failure
+# does not fail the run. The central bank's 3 MB feed takes about 30 s and sometimes never answers.
 DAILY = {"cbc_press", "ntpc_renewal"}
 MAX_BYTES = 16 * 1024 * 1024
 MISSING_COLUMNS = "missing columns"
@@ -86,7 +86,7 @@ def collect(db_path: Path, get=fetch, now: datetime | None = None) -> list[dict]
         db.execute(ITEMS_SCHEMA)
         db.execute(FETCHES_SCHEMA)
         for feed, url in FEEDS.items():
-            if feed in DAILY and _asked_today(db, feed, now):
+            if feed in DAILY and _answered_today(db, feed, now):
                 continue
             try:
                 parsed, failure = parse(feed, get(url, 120 if feed in DAILY else 30)), None
@@ -111,8 +111,9 @@ def main(argv: list[str] | None = None) -> int:
     return 1 if any(row["error"] and row["feed"] not in DAILY for row in rows) else 0
 
 
-def _asked_today(db: sqlite3.Connection, feed: str, now: datetime) -> bool:
-    last = db.execute("SELECT max(fetched_at) FROM fetches WHERE feed = ?", (feed,)).fetchone()[0]
+def _answered_today(db: sqlite3.Connection, feed: str, now: datetime) -> bool:
+    # By total, not by error: a bad date also sets error, and asking again would not mend it.
+    last = db.execute("SELECT max(fetched_at) FROM fetches WHERE feed = ? AND total > 0", (feed,)).fetchone()[0]
     return last is not None and now - datetime.fromisoformat(last) < timedelta(hours=23)
 
 

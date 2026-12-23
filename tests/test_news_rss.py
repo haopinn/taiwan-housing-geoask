@@ -125,7 +125,7 @@ class CollectTests(Base):
         self.assertEqual(self.rows("SELECT * FROM items ORDER BY feed, key"), before)
         self.assertEqual(self.rows("SELECT count(*) FROM fetches"), [(3 * len(FEEDS),)])
 
-    def test_feeds_with_months_of_history_are_asked_once_a_day_even_after_a_failure(self):
+    def test_feeds_with_months_of_history_are_asked_once_a_day_and_every_hour_while_they_fail(self):
         asked = []
 
         def get(url, timeout):
@@ -136,7 +136,7 @@ class CollectTests(Base):
             news.collect(self.db, get, NOW + timedelta(hours=hours))
         daily = {"cbc_press", "ntpc_renewal"}
         self.assertEqual({feed: sum(name == feed for name, _ in asked) for feed in FEEDS},
-                         {feed: 2 if feed in daily else 5 for feed in FEEDS})
+                         {feed: 2 if feed == "ntpc_renewal" else 5 for feed in FEEDS})
         self.assertEqual({(feed, timeout) for feed, timeout in asked}, {(feed, 120 if feed in daily else 30) for feed in FEEDS})
 
     def test_store_is_private(self):
@@ -284,6 +284,23 @@ ENTRY = st.tuples(st.one_of(st.none(), st.integers(0, 3)), st.integers(0, 2), st
 
 
 class StoreProperties(unittest.TestCase):
+    @settings(max_examples=60, deadline=None)
+    @given(st.lists(st.tuples(st.integers(1, 24), st.sampled_from(["good", "bad date", "empty", "error"])), min_size=1, max_size=12))
+    @example([(1, "error"), (1, "good"), (22, "good"), (1, "good")])
+    def test_a_daily_feed_is_asked_until_it_answers_then_left_alone_for_23_hours(self, runs):
+        bodies = {"good": rss(item()), "bad date": rss(item(date="?")), "empty": rss()}
+        now, answered = NOW, None
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.dict(news.FEEDS, {"cbc_press": "https://example.invalid/feed"}, clear=True):
+            for hours, outcome in runs:
+                now += timedelta(hours=hours)
+                due = answered is None or now - answered >= timedelta(hours=23)
+                get = mock.Mock(side_effect=[bodies.get(outcome, TimeoutError())])
+                news.collect(Path(folder) / "rss.sqlite", get, now)
+                self.assertEqual(get.call_count, int(due))
+                if due and outcome in ("good", "bad date"):
+                    answered = now
+
     @settings(max_examples=60, deadline=None)
     @given(st.lists(st.lists(ENTRY, min_size=1, max_size=6), min_size=1, max_size=5))
     def test_each_distinct_item_is_stored_once_as_first_seen(self, snapshots):
