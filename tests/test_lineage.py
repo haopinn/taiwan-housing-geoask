@@ -193,7 +193,7 @@ def two_jobs(**extra):
 
 
 def test_ci_diagram_shows_what_follows_a_failed_job():
-    """前一個 job 失敗時，後面的 job 畫成跳過；有 `if` 例外的，先畫出決定要不要跑的問題。"""
+    """前一個 job 失敗時，後面的 job 畫成跳過；它的 `if` 允許失敗後仍執行時，改畫出該條件的判斷。"""
     def after_failure(**extra):
         diagram = ci_graph(two_jobs(**extra))
         failed = re.search(r'(\w+)\(\["First 失敗"\]\)', diagram)[1]

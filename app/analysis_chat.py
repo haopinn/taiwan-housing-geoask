@@ -757,7 +757,7 @@ class Conversation:
         self.graph = builder.compile(checkpointer=InMemorySaver())
 
     def _interpret(self, state: State) -> dict:
-        """呼叫語言模型，把問句轉成要改的查詢條件；少數問法再由固定規則改正。"""
+        """呼叫語言模型，把問句轉成要改的查詢條件；問預算能買到幾成、每年成交幾筆時，再由固定規則改正。"""
         patch = self.interpret(state["question"], state.get("current"))
         return {"patch": requested_metric(state["question"], patch).model_dump()}
 
