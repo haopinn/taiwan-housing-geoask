@@ -27,7 +27,7 @@
 | [test_moa_history_health.py](../tests/test_moa_history_health.py) | 地號歷史服務的健康檢查能認出座標系、中心點或多邊形有問題的結果，而且只讀不寫。 |
 | [test_moa_rent.py](../tests/test_moa_rent.py) | 租賃檔與買賣檔分開存放，欄數或格式變了就拒絕；租賃門牌沿用已有的棟，新的棟才排進定位佇列。 |
 | [test_moa_villages.py](../tests/test_moa_villages.py) | 門牌座標與所屬村里一起寫入，寫不成就一起退回；重跑補村里時，座標沒變的不重寫。 |
-| [test_p0b_data.py](../tests/test_p0b_data.py) | 讀村里界時切掉龜山島，同一個里在本島的部分保留。 |
+| [test_p0b_data.py](../tests/test_p0b_data.py) | 讀村里界時切掉離島龜山島，同一個里在本島的部分保留。 |
 
 ## 成交底表
 
