@@ -7,6 +7,7 @@ import hashlib
 import json
 import logging
 import math
+import re
 import threading
 import time
 from collections import OrderedDict
@@ -20,7 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydantic_ai import capture_run_messages
 from pydantic_ai.messages import ModelMessagesTypeAdapter
 
-from app.analysis_query import GROUPED_NOTE, HISTORY_PERIOD, KIND_ANALYSES
+from app.analysis_query import GROUPED_NOTE, HISTORY_PERIOD, KIND_ANALYSES, MIN_MEDIAN_N, MIN_SAMPLE_N
 from app.chat_trace import ChatTrace
 from app.charts import AREA_SCOPES, area_metrics
 from app.llm import MODEL, pi_classify, schema_json
@@ -118,6 +119,25 @@ def interpret_question(question: str, query: dict | None) -> Patch:
     current = json.dumps(query, ensure_ascii=False) if query is not None else "（尚無）"
     # Pi reads an argument starting with @ as a file path, so the fixed 問題： prefix keeps the question first.
     return pi_classify(PROMPT, f"問題：{question}\n目前條件：{current}\n{PATCH_SCHEMA}", Patch)
+
+
+def requested_metric(question: str, patch: Patch) -> Patch:
+    """Keep explicit share and yearly count requests from falling back to a distribution or summary."""
+    if patch.intent != "query" or patch.reason:
+        return patch
+    text = re.sub(r"\s+", "", question).rstrip("？?。")
+    # Match a single upper bound, never the tail of a range, decimal or price per ping.
+    prefix = r"(?:這?附近|圖釘周圍|改看|近[一二兩三四五1-5]年|成屋|[，,])*"
+    limit = re.fullmatch(prefix + r"(?:總價|預算)?([1-9][0-9]{0,7}|[1-9][0-9]{0,2}(?:,[0-9]{3}){1,2})萬元?以?內"
+                         r"(?:的?成交)?[佔占](?:幾成|多少|比多少)", text)
+    if limit:
+        return patch.model_copy(update={"analysis": "budget", "budget_wan": int(limit[1].replace(",", "")),
+                                        "chart": None})
+    if re.fullmatch(prefix + r"(?:每年|逐年|各年)(?:成交)?各?(?:有?幾筆|筆數)(?:[，,]哪年樣本不足)?", text):
+        scope = "nearby" if "附近" in text or "圖釘周圍" in text else None
+        chart = ChartPatch(kind="bars", x="time", stat="count", grain="year", scope=scope)
+        return patch.model_copy(update={"analysis": "chart", "chart": chart})
+    return patch
 
 
 def given(patch: Patch) -> dict:
@@ -475,6 +495,14 @@ HIDDEN_BINS = {True: "各組都少於 5 筆。", False: "各組筆數都不顯�
 
 def chart_finding(chart: dict) -> str:
     """Describes the rows the chart shows; every number is a row value, never computed here."""
+    if chart["kind"] == "bars" and chart.get("grain") == "year" and chart.get("stat") == "count":
+        parts = []
+        for row in chart["rows"]:
+            n = row["n"]
+            note = "（樣本不足）" if n < MIN_MEDIAN_N else "（樣本偏少）" if n < MIN_SAMPLE_N else ""
+            group = TYPE_NAMES.get(row["color"], row["color"]) or ""
+            parts.append(f"{row['x']} 年 {group}{fmt(n)} 筆{note}")
+        return "；".join(parts) + "。" if parts else "沒有符合條件的成交。"
     rows = [row for row in chart["rows"] if row["y"] is not None]
     if not rows and chart["kind"] == "hist" and chart["rows"]:
         return HIDDEN_BINS[all(row["few"] for row in chart["rows"])]
@@ -725,7 +753,8 @@ class Conversation:
         self.graph = builder.compile(checkpointer=InMemorySaver())
 
     def _interpret(self, state: State) -> dict:
-        return {"patch": self.interpret(state["question"], state.get("current")).model_dump()}
+        patch = self.interpret(state["question"], state.get("current"))
+        return {"patch": requested_metric(state["question"], patch).model_dump()}
 
     def _merge(self, state: State) -> dict:
         patch = Patch.model_validate(state["patch"])
