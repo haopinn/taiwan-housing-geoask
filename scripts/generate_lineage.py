@@ -1,7 +1,8 @@
-"""Generate and check the lineage documents: a fresh, data-free dbt parse and the compiled LangGraph chat graph."""
+"""Generate and check the lineage documents: a fresh, data-free dbt parse, the LangGraph chat graph and the CI workflow."""
 from __future__ import annotations
 
 import argparse
+import ast
 import inspect
 import json
 import os
@@ -10,6 +11,9 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from unittest import mock
+
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 DLIN_VERSION = "dlin 0.4.0"
@@ -57,6 +61,17 @@ SOURCE_GROUPS = {
     "silver_raw.moa_location_villages": "snapshot", "silver_raw.history_links": "snapshot",
 }
 EXPOSURE_GROUPS = {"valuation_training": "training", "p0b_application": "app"}
+# Questions shown on the chat page, by id in evals/text_to_sql/golden.json. Together they must use every edge of the graph.
+CHAT_EXAMPLES = ("user-01", "chart-04", "user-10", "extra-03")
+# What each `if` condition in ci.yml means. A condition that is not listed here stops the generator.
+CI_CONDITIONS = {
+    "steps.lineage.outputs.drift == 'true'": "產生的文件有變動",
+    "github.event_name == 'pull_request'": "是 PR",
+    "github.event.pull_request.head.repo.full_name == github.repository": "分支在本 repo（不是 fork）",
+    "github.event.pull_request.head.ref != github.event.repository.default_branch": "分支不是 main",
+}
+CI_JOB_KEYS = {"name", "needs", "runs-on", "timeout-minutes", "steps"}
+CI_STEP_KEYS = {"name", "id", "if", "uses", "with", "run", "env", "shell"}
 
 
 def manifest_graph(manifest: dict) -> tuple[dict, set[tuple[str, str]]]:
@@ -77,13 +92,16 @@ def matches_dlin(diagram: str, nodes: dict, edges: set[tuple[str, str]]) -> bool
             and set(arrows) == {(ids[parent], ids[child]) for parent, child in edges})
 
 
+def escape(label: str) -> str:
+    return label.replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;").replace(">", "&gt;")
+
+
 def render_graph(nodes: dict[str, str], edges: set[tuple[str, str]]) -> str:
     # Generated numeric identifiers avoid Mermaid keywords and unique-ID normalization collisions.
     ids = {uid: f"n{i}" for i, uid in enumerate(sorted(nodes))}
     rows = ["flowchart LR"]
     for uid in sorted(nodes):
-        label = nodes[uid].replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;").replace(">", "&gt;")
-        rows.append(f'    {ids[uid]}["{label}"]')
+        rows.append(f'    {ids[uid]}["{escape(nodes[uid])}"]')
     rows.extend(f"    {ids[parent]} --> {ids[child]}" for parent, child in sorted(edges))
     return "\n".join(rows) + "\n"
 
@@ -131,13 +149,133 @@ def documents(manifest: dict, dlin: str) -> dict[str, str]:
     }
 
 
-def chat_document(graph, route) -> str:
+def described(name: str, doc: str | None) -> str:
+    if not doc:
+        raise ValueError(f"{name} needs a docstring; the generated page shows it")
+    return f"| `{name}` | {' '.join(doc.split())} |\n"
+
+
+def chat_examples() -> list[tuple[str, list[str], str, str]]:
+    """Question, nodes visited, status and reply, from running the served graph with stand-ins for the model and the data."""
+    from langsmith import tracing_context
+
+    from app import analysis_chat
+    from app.charts import ChartRequest
+
+    def run(question: str, expect: dict, *, inside: bool = True) -> tuple[str, list[str], str, str]:
+        fields = {"intent": expect["intent"], "reason": expect.get("reason"), **expect.get("query", {})}
+        patch = analysis_chat.Patch(**dict.fromkeys(analysis_chat.Patch.model_fields) | fields)
+
+        def run_query(query, *_):
+            if query["analysis"] == "chart":
+                ChartRequest.model_validate(query["chart"])   # the real refusal of a chart that cannot be drawn
+            return {"analysis": query["analysis"]} if inside else None
+
+        graph = analysis_chat.Conversation(lambda *_: patch, run_query, lambda: None).graph
+        config = {"configurable": {"thread_id": "example"}}
+        path = [node for chunk in graph.stream({"question": question, "longitude": 0.0, "latitude": 0.0}, config,
+                                               stream_mode="updates") for node in chunk]
+        state = graph.get_state(config).values
+        return question, path, state["status"], state["answer"]
+
+    golden = json.loads((ROOT / "evals/text_to_sql/golden.json").read_text(encoding="utf-8"))["singles"]
+    cases = {case["id"]: (case["question"], case["expect"]) for case in golden}
+    # Without data there are no numbers to put in the answer templates.
+    answers = dict.fromkeys(analysis_chat.ANSWERS, lambda result, query: "（依查詢結果填入模板）")
+    with tracing_context(enabled=False), mock.patch.dict(analysis_chat.ANSWERS, answers):
+        rows = [run(*cases[name]) for name in CHAT_EXAMPLES]
+        question, *rest = run(*cases[CHAT_EXAMPLES[0]], inside=False)
+        rows.append((question + "（圖釘在海上）", *rest))
+        rows.append(run("畫這附近單價除以幸運數字的折線圖", {"intent": "query", "query": {
+            "analysis": "chart", "chart": {"kind": "line", "x": "time", "y": "price_wan_ping / lucky_number"}}}))
+    return rows
+
+
+def chat_document(graph, route, intro: str, examples: list[tuple[str, list[str], str, str]]) -> str:
+    nodes = "".join(described(name, inspect.getdoc(node.runnable.func)) for name, node in graph.builder.nodes.items())
+    rows = "".join(f"| {question} | {' → '.join(path)} | `{status}` | {answer} |\n"
+                   for question, path, status, answer in examples)
     # with_styles=False: LangGraph's own colors are unreadable in GitHub's dark theme.
-    return ("# LangGraph 問答流程\n\n" + INSTRUCTION
-            + "落釘問答的節點與走向，取自 [app/analysis_chat.py](../app/analysis_chat.py) 編譯後的 graph。虛線是條件分支。\n\n"
+    return ("# LangGraph 問答流程\n\n" + INSTRUCTION + intro + "\n\n"
+            + "圖取自 [app/analysis_chat.py](../app/analysis_chat.py) 編譯後的 graph。虛線是條件分支，每一輪只走其中一條。\n\n"
             + "```mermaid\n" + graph.get_graph().draw_mermaid(with_styles=False) + "```\n\n"
-            + "分支條件（原始碼）：\n\n```python\n" + inspect.getsource(route) + "```\n\n"
+            + "## 節點\n\n說明取自各節點的 docstring。\n\n| 節點 | 做什麼 |\n|---|---|\n" + nodes
+            + "\n## 例子\n\n產生本頁時實際執行 graph 的結果；語言模型與資料查詢以固定值代替。\n\n"
+            + "| 問句 | 走向 | status | 回答 |\n|---|---|---|---|\n" + rows
+            + "\n## 分支條件\n\n`merge` 之後由這段程式決定走向：\n\n```python\n" + inspect.getsource(route) + "```\n\n"
             + "[完整資料流程](data-flow.md)\n")
+
+
+def ci_job(prefix: str, job: dict, needed: bool) -> tuple[list[str], str, str | None]:
+    """Mermaid rows for one job, the box it starts at and the box where it has passed. A condition is asked once, not again before every step."""
+    steps = []
+    for step in job["steps"]:
+        conditions = [part.strip() for part in " ".join(step.get("if", "").split()).split("&&") if part.strip()]
+        if unknown := [part for part in conditions if part not in CI_CONDITIONS] or sorted(step.keys() - CI_STEP_KEYS):
+            raise ValueError(f"CI step {step['name']!r}: explain {unknown} in generate_lineage first")
+        steps.append((step["name"], frozenset(conditions), step.get("run", "").rstrip().endswith("exit 1")))
+    rows, boxes = [], {}
+
+    def box(key, shape: str) -> str:
+        boxes[key] = f"{prefix}{len(boxes)}"
+        rows.append(f"        {boxes[key]}{shape}")
+        return boxes[key]
+
+    def walk(i: int, known: frozenset, refused: frozenset) -> str:
+        while i < len(steps) and any(group <= steps[i][1] for group in refused):
+            i += 1
+        ahead = [conditions for _, conditions, _ in steps[i:]]
+        known &= frozenset().union(*ahead)   # forget answers that no later step asks about, so branches meet again
+        refused = frozenset(group for group in refused if any(group <= conditions for conditions in ahead))
+        key = (i, known, refused)
+        if key in boxes:
+            return boxes[key]
+        if i == len(steps):
+            return boxes.get("passed") or box("passed", f'(["{escape(job["name"])} 通過"])')
+        name, conditions, fails = steps[i]
+        if asked := conditions - known:
+            here = box(key, '{"' + "<br/>且".join(label for part, label in CI_CONDITIONS.items() if part in asked) + '？"}')
+            rows.append(f"        {here} -->|是| {walk(i, known | asked, refused)}")
+            rows.append(f"        {here} -->|否| {walk(i + 1, known, refused | {asked})}")
+            return here
+        here = box(key, f'["{escape(name)}"]')
+        if fails:
+            after = boxes.get("failed") or box("failed", f'(["{escape(job["name"])} 失敗{"，後面的 job 跳過" if needed else ""}"])')
+        else:
+            after = walk(i + 1, known, refused)
+        rows.append(f"        {here} --> {after}")
+        return here
+
+    start = walk(0, frozenset(), frozenset())
+    return rows, start, boxes.get("passed")
+
+
+def ci_graph(workflow: dict) -> str:
+    jobs = workflow["jobs"]
+    needs = {uid: [job["needs"]] if isinstance(job.get("needs"), str) else job.get("needs", []) for uid, job in jobs.items()}
+    events = [event + (f"（{'、'.join(rule['branches'])}）" if rule else "")
+              for event, rule in workflow[True].items()]   # YAML 1.1 reads the key `on` as true
+    out, starts, passed = ["flowchart TB", f'    trigger(["{escape("、".join(events))}"])'], {}, {}
+    for i, (uid, job) in enumerate(jobs.items()):
+        if unknown := sorted(job.keys() - CI_JOB_KEYS):
+            raise ValueError(f"CI job {uid!r}: explain {unknown} in generate_lineage first")
+        rows, starts[uid], passed[uid] = ci_job(f"j{i}s", job, any(uid in other for other in needs.values()))
+        out += [f'    subgraph j{i}["{escape(job["name"])}"]', *rows, "    end"]
+    for uid, before in needs.items():
+        out += [f"    {passed[other]} --> {starts[uid]}" for other in before] or [f"    trigger --> {starts[uid]}"]
+    return "\n".join(out) + "\n"
+
+
+def ci_document(workflow: dict, conftest: str, tests: str) -> str:
+    checks = "".join(described(node.name, ast.get_docstring(node)) for node in ast.parse(tests).body
+                     if isinstance(node, ast.FunctionDef) and node.name.startswith("test_"))
+    return ("# CI 流程\n\n" + INSTRUCTION
+            + "圖取自 [ci.yml](../.github/workflows/ci.yml) 的步驟與 `if` 條件。任何一步出錯，該 job 就失敗。\n\n"
+            + "```mermaid\n" + ci_graph(workflow) + "```\n\n"
+            + "## Test 跑哪些測試\n\n取自 [tests/conftest.py](../tests/conftest.py)：\n\n> "
+            + " ".join(ast.get_docstring(ast.parse(conftest)).split()) + "\n\n"
+            + "## Lineage 產生器的測試\n\n說明取自 [tests/test_lineage.py](../tests/test_lineage.py) 各測試的 docstring。\n\n"
+            + "| 測試 | 驗什麼 |\n|---|---|\n" + checks)
 
 
 def sync_documents(generated: dict[str, str], directory: Path, *, check: bool) -> int:
@@ -157,7 +295,14 @@ def sync_documents(generated: dict[str, str], directory: Path, *, check: bool) -
 
 def generate() -> dict[str, str]:
     from app.analysis_chat import Conversation, route   # needs the p0b extra
-    chat = chat_document(Conversation(None, None, None).graph, route)   # built only to be drawn, never run
+
+    def read(name: str) -> str:
+        return (ROOT / name).read_text(encoding="utf-8")
+
+    others = {"langgraph.md": chat_document(Conversation(None, None, None).graph, route,
+                                            inspect.getdoc(Conversation), chat_examples()),
+              "ci.md": ci_document(yaml.safe_load(read(".github/workflows/ci.yml")), read("tests/conftest.py"),
+                                   read("tests/test_lineage.py"))}
     version = subprocess.check_output(["dlin", "--version"], text=True).strip()
     if version != DLIN_VERSION:
         raise ValueError(f"Expected {DLIN_VERSION}; found {version}")
@@ -176,7 +321,7 @@ def generate() -> dict[str, str]:
         diagram = subprocess.check_output(["dlin", "graph", "--project-dir", project, "--source", "manifest",
                                            "--manifest-path", str(path), "--node-type", "model,source,seed,exposure",
                                            "--no-transitive", "--no-cache", "--output", "mermaid"], text=True)
-        return documents(manifest, diagram) | {"langgraph.md": chat}
+        return documents(manifest, diagram) | others
 
 
 def main() -> int:

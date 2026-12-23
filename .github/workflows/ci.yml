@@ -40,7 +40,7 @@ jobs:
         id: lineage
         run: |
           uv run --locked --extra p0b python -m scripts.generate_lineage
-          if [ -n "$(git status --porcelain -- docs/data-flow.md docs/dbt-lineage.md docs/langgraph.md)" ]; then
+          if [ -n "$(git status --porcelain -- docs/data-flow.md docs/dbt-lineage.md docs/langgraph.md docs/ci.md)" ]; then
             echo 'drift=true' >> "$GITHUB_OUTPUT"
           fi
 
@@ -53,6 +53,7 @@ jobs:
             docs/data-flow.md
             docs/dbt-lineage.md
             docs/langgraph.md
+            docs/ci.md
           if-no-files-found: error
 
       - name: Update PR lineage
@@ -67,7 +68,7 @@ jobs:
           PR_BRANCH: ${{ github.event.pull_request.head.ref }}
         shell: bash
         run: |
-          jq -n --rawfile overview docs/data-flow.md --rawfile lineage docs/dbt-lineage.md --rawfile langgraph docs/langgraph.md \
+          jq -n --rawfile overview docs/data-flow.md --rawfile lineage docs/dbt-lineage.md --rawfile langgraph docs/langgraph.md --rawfile ci docs/ci.md \
             '{query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }", variables: {input: {
               branch: {repositoryNameWithOwner: env.GITHUB_REPOSITORY, branchName: env.PR_BRANCH},
               expectedHeadOid: env.PR_HEAD,
@@ -75,7 +76,8 @@ jobs:
               fileChanges: {additions: [
                 {path: "docs/data-flow.md", contents: ($overview | @base64)},
                 {path: "docs/dbt-lineage.md", contents: ($lineage | @base64)},
-                {path: "docs/langgraph.md", contents: ($langgraph | @base64)}
+                {path: "docs/langgraph.md", contents: ($langgraph | @base64)},
+                {path: "docs/ci.md", contents: ($ci | @base64)}
               ]}
             }}}' | gh api graphql --input - --jq '.data.createCommitOnBranch.commit.oid'
 
