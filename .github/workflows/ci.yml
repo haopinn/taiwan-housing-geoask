@@ -39,12 +39,12 @@ jobs:
       - name: Generate lineage
         id: lineage
         run: |
-          uv run --locked python -m scripts.generate_lineage
-          if [ -n "$(git status --porcelain -- docs/data-flow.md docs/dbt-lineage.md)" ]; then
+          uv run --locked --extra p0b python -m scripts.generate_lineage
+          if [ -n "$(git status --porcelain -- docs/data-flow.md docs/dbt-lineage.md docs/langgraph.md docs/ci.md)" ]; then
             echo 'drift=true' >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Upload regenerated lineage
+      - name: Upload the regenerated files (the author of a fork PR downloads and commits them)
         if: steps.lineage.outputs.drift == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -52,9 +52,11 @@ jobs:
           path: |
             docs/data-flow.md
             docs/dbt-lineage.md
+            docs/langgraph.md
+            docs/ci.md
           if-no-files-found: error
 
-      - name: Update PR lineage
+      - name: Commit the regenerated files to the PR (the new run that this starts can pass)
         if: >-
           steps.lineage.outputs.drift == 'true' &&
           github.event_name == 'pull_request' &&
@@ -66,18 +68,20 @@ jobs:
           PR_BRANCH: ${{ github.event.pull_request.head.ref }}
         shell: bash
         run: |
-          jq -n --rawfile overview docs/data-flow.md --rawfile lineage docs/dbt-lineage.md \
+          jq -n --rawfile overview docs/data-flow.md --rawfile lineage docs/dbt-lineage.md --rawfile langgraph docs/langgraph.md --rawfile ci docs/ci.md \
             '{query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }", variables: {input: {
               branch: {repositoryNameWithOwner: env.GITHUB_REPOSITORY, branchName: env.PR_BRANCH},
               expectedHeadOid: env.PR_HEAD,
               message: {headline: "docs: regenerate lineage"},
               fileChanges: {additions: [
                 {path: "docs/data-flow.md", contents: ($overview | @base64)},
-                {path: "docs/dbt-lineage.md", contents: ($lineage | @base64)}
+                {path: "docs/dbt-lineage.md", contents: ($lineage | @base64)},
+                {path: "docs/langgraph.md", contents: ($langgraph | @base64)},
+                {path: "docs/ci.md", contents: ($ci | @base64)}
               ]}
             }}}' | gh api graphql --input - --jq '.data.createCommitOnBranch.commit.oid'
 
-      - name: Require current lineage
+      - name: Fail this run because its files were out of date
         if: steps.lineage.outputs.drift == 'true'
         run: |
           echo '::error::Lineage docs changed. Use the generated artifact or wait for the bot commit.'

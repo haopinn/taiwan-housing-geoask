@@ -1,9 +1,12 @@
 """Lineage diagram contracts on small manifests, independent of local data or dlin."""
+import re
+
 import pytest
 from hypothesis import given, strategies as st
+from langgraph.graph import END, START, StateGraph
 
 from scripts import generate_lineage
-from scripts.generate_lineage import documents, manifest_graph, matches_dlin, sync_documents
+from scripts.generate_lineage import CI_CONDITIONS, CI_JOB_CONDITIONS, chat_document, chat_examples, ci_graph, ci_job, documents, manifest_graph, matches_dlin, sync_documents
 
 SOURCE = "source.house_pricing.silver_raw.sales"
 STAGING = "model.house_pricing.stg_sales"
@@ -36,6 +39,7 @@ DLIN = '''flowchart LR
 
 
 def test_dlin_must_match_manifest():
+    """dlin 的圖少了節點、少了依賴或方向相反時，改用 manifest 自己畫。"""
     nodes, edges = manifest_graph(fixture())
     assert set(nodes) == {SOURCE, STAGING, MART, SEED, APP}
     assert edges == {(SOURCE, STAGING), (STAGING, MART), (SEED, MART), (MART, APP)}
@@ -51,6 +55,7 @@ def test_dlin_must_match_manifest():
 
 @given(st.permutations([STAGING, MART, SEED]), st.booleans())
 def test_manifest_order_does_not_change_documents(order, reverse):
+    """manifest 的排列順序不影響產生的文件。"""
     manifest = fixture()
     shuffled = fixture()
     shuffled["nodes"] = {uid: shuffled["nodes"][uid] for uid in order}
@@ -64,6 +69,7 @@ def test_manifest_order_does_not_change_documents(order, reverse):
 
 @pytest.mark.parametrize("change", ["add", "remove", "edge"])
 def test_drift_check(change, tmp_path):
+    """dbt 模型增加、移除或改依賴後，檢查會失敗；重新產生後通過。"""
     original = fixture()
     first = documents(original, "")
     assert sync_documents(first, tmp_path, check=False) == 0
@@ -85,6 +91,7 @@ def test_drift_check(change, tmp_path):
 
 
 def test_python_dependency_drift(tmp_path, monkeypatch):
+    """Python 流程的依賴宣告改變時，只有資料流程那份過期。"""
     manifest = fixture()
     first = documents(manifest, DLIN)
     assert sync_documents(first, tmp_path, check=False) == 0
@@ -93,3 +100,115 @@ def test_python_dependency_drift(tmp_path, monkeypatch):
     assert changed["data-flow.md"] != first["data-flow.md"]
     assert changed["dbt-lineage.md"] == first["dbt-lineage.md"]
     assert sync_documents(changed, tmp_path, check=True) == 1
+
+
+def pick(state):
+    return "b" if state else END
+
+
+def pick_reversed(state):
+    return END if state else "b"
+
+
+def step_a(state):
+    """First step."""
+
+
+def step_b(state):
+    """Second step."""
+
+
+def undocumented(state):
+    pass
+
+
+def chat(*, targets=("b", END), route=pick, b=step_b):
+    builder = StateGraph(dict)
+    builder.add_node("a", step_a)
+    builder.add_node("b", b)
+    builder.add_edge(START, "a")
+    builder.add_conditional_edges("a", pick, list(targets))
+    builder.add_edge("b", END)
+    return chat_document(builder.compile(), route, "Intro.", [("Q?", ["a", "b"], "answered", "A.")])
+
+
+def test_chat_graph_drift(tmp_path):
+    """問答流程少一條分支、改分支條件或改節點說明，檢查都會失敗；節點沒有說明就不產生文件。"""
+    first = {"langgraph.md": chat()}
+    assert "a -.-> b;" in first["langgraph.md"] and "a -.-> __end__;" in first["langgraph.md"]
+    assert "| `b` | Second step. |" in first["langgraph.md"]
+    assert sync_documents(first, tmp_path, check=False) == 0
+    assert sync_documents({"langgraph.md": chat()}, tmp_path, check=True) == 0
+    for changed in (chat(targets=["b"]), chat(route=pick_reversed), chat(b=step_a)):
+        assert sync_documents({"langgraph.md": changed}, tmp_path, check=True) == 1
+    with pytest.raises(ValueError, match="b needs a docstring"):
+        chat(b=undocumented)
+
+
+def test_chat_examples_use_every_edge():
+    """頁面上的例子走過正式問答流程的每一條線，並涵蓋四種 status。"""
+    from app.analysis_chat import Conversation
+    examples = chat_examples()
+    walked = {edge for _, path, _, _ in examples for edge in zip([START, *path], [*path, END])}
+    assert walked == {(edge.source, edge.target) for edge in Conversation(None, None, None).graph.get_graph().edges}
+    assert {status for _, _, status, _ in examples} == {"answered", "outside", "clarify", "unsupported"}
+
+
+CONDITIONS = st.sets(st.sampled_from(sorted(CI_CONDITIONS)))
+
+
+@given(st.lists(st.tuples(CONDITIONS, st.booleans()), min_size=1, max_size=6), CONDITIONS)
+def test_ci_diagram_follows_the_conditions(steps, true):
+    """隨機組合步驟與條件：沿著 CI 圖走到的步驟和結果，等於逐步判斷 `if` 的結果。"""
+    job = {"name": "Job", "steps": [{"name": f"step {i}", "if": " && ".join(sorted(conditions)), "run": "exit 1" if fails else "true"}
+                                    for i, (conditions, fails) in enumerate(steps)]}
+    expected, result = [], "Job 通過"
+    for i, (conditions, fails) in enumerate(steps):
+        if conditions <= true:
+            expected.append(f"step {i}")
+            if fails:
+                result = "Job 失敗"
+                break
+    rows, here, _ = ci_job("n", job)
+    labels = dict(re.match(r'\s*(\w+)[\[({]+"(.*)"', row).groups() for row in rows if "-->" not in row)
+    arrows = {(source, answer): target for source, answer, target in
+              (re.fullmatch(r"\s*(\w+) -->(?:\|(.)\|)? (\w+)", row).groups() for row in rows if "-->" in row)}
+    visited, questions = [], set()
+    while labels[here] != result:
+        if labels[here].endswith("？"):
+            assert labels[here] not in questions   # an answered question is not drawn again
+            questions.add(labels[here])
+            asked = [part for part, label in CI_CONDITIONS.items() if label in labels[here]]
+            here = arrows[here, "是" if set(asked) <= true else "否"]
+        else:
+            visited.append(labels[here])
+            here = arrows[here, None]
+    assert visited == expected
+
+
+def two_jobs(**extra):
+    first = {"name": "First", "steps": [{"name": "gate", "if": next(iter(CI_CONDITIONS)), "run": "exit 1"}]}
+    return {True: {"pull_request": None}, "jobs": {
+        "first": first, "second": {"name": "Second", "needs": "first", "steps": [{"name": "work", "run": "true"}], **extra}}}
+
+
+def test_ci_diagram_shows_what_follows_a_failed_job():
+    """前一個 job 失敗時，後面的 job 畫成跳過；它的 `if` 允許失敗後仍執行時，改畫出該條件的判斷。"""
+    def after_failure(**extra):
+        diagram = ci_graph(two_jobs(**extra))
+        failed = re.search(r'(\w+)\(\["First 失敗"\]\)', diagram)[1]
+        target = re.search(rf"^    {failed} --> (\w+)$", diagram, re.MULTILINE)[1]
+        return diagram, target
+    assert after_failure()[1] == "skip1"
+    diagram, target = after_failure(**{"if": next(iter(CI_JOB_CONDITIONS))})
+    assert target == "ask1" and "ask1 -->|是| j1s0" in diagram and "ask1 -->|否| skip1" in diagram
+
+
+def test_ci_page_refuses_what_it_cannot_draw():
+    """`ci.yml` 出現沒解釋過的條件或設定時，產生器報錯，不會畫出錯的圖。"""
+    for extra in ({"if": "github.actor == 'x'"}, {"if": " || ".join(CI_CONDITIONS)}, {"continue-on-error": True}):
+        with pytest.raises(ValueError, match="explain"):
+            ci_job("n", {"name": "Job", "steps": [{"name": "step", "run": "true", **extra}]})
+    for extra in ({"if": "${{ always() }}"}, {"strategy": {}}):
+        with pytest.raises(ValueError, match="explain"):
+            ci_graph(two_jobs(**extra))

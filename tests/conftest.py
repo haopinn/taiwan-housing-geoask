@@ -1,4 +1,4 @@
-"""On pull requests that only change documentation, run only the tests that read documentation.
+"""On pull requests that only change documentation (docs/ or a Markdown file at the root), run only the tests that read it (DOC_TESTS).
 
 CI sets SKIP_UNAFFECTED_TESTS=true for pull requests only. Other pull requests, pushes to main and local runs test everything.
 """
