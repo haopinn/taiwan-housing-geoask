@@ -90,6 +90,8 @@ jobs:
   test:
     name: Test
     needs: lineage
+    # main runs the tests even when Lineage fails: it is the first place merged pull requests are tested together
+    if: ${{ !cancelled() && (github.event_name == 'push' || needs.lineage.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -107,4 +109,8 @@ jobs:
       - name: Run tests
         env:
           SKIP_UNAFFECTED_TESTS: ${{ github.event_name == 'pull_request' }}
-        run: uv run --locked --all-extras --with pytest python -m pytest -q -rs tests
+          # one thread per worker: workers that each use every core make the suite slower
+          OMP_NUM_THREADS: 1
+          OPENBLAS_NUM_THREADS: 1
+          POLARS_MAX_THREADS: 1
+        run: uv run --locked --all-extras --with pytest --with pytest-xdist python -m pytest -q -rs -n 4 --dist loadfile tests
