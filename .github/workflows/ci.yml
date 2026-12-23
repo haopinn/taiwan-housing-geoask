@@ -44,7 +44,7 @@ jobs:
             echo 'drift=true' >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Upload regenerated lineage
+      - name: Upload the regenerated files (a fork commits these)
         if: steps.lineage.outputs.drift == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -56,7 +56,7 @@ jobs:
             docs/ci.md
           if-no-files-found: error
 
-      - name: Update PR lineage
+      - name: Commit the regenerated files to the PR (starts a new run)
         if: >-
           steps.lineage.outputs.drift == 'true' &&
           github.event_name == 'pull_request' &&
@@ -81,7 +81,7 @@ jobs:
               ]}
             }}}' | gh api graphql --input - --jq '.data.createCommitOnBranch.commit.oid'
 
-      - name: Require current lineage
+      - name: Fail because the committed files were out of date
         if: steps.lineage.outputs.drift == 'true'
         run: |
           echo '::error::Lineage docs changed. Use the generated artifact or wait for the bot commit.'

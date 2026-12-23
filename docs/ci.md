@@ -14,11 +14,11 @@ flowchart TB
         j0s3["Install dlin"]
         j0s4["Generate lineage"]
         j0s5{"產生的文件有變動？"}
-        j0s6["Upload regenerated lineage"]
+        j0s6["Upload the regenerated files (a fork commits these)"]
         j0s7{"是 PR<br/>且分支在本 repo（不是 fork）<br/>且分支不是 main？"}
-        j0s8["Update PR lineage"]
-        j0s9["Require current lineage"]
-        j0s10(["Lineage 失敗，後面的 job 跳過"])
+        j0s8["Commit the regenerated files to the PR (starts a new run)"]
+        j0s9["Fail because the committed files were out of date"]
+        j0s10(["Lineage 失敗"])
         j0s9 --> j0s10
         j0s8 --> j0s9
         j0s7 -->|是| j0s8
@@ -43,7 +43,12 @@ flowchart TB
         j1s0 --> j1s1
     end
     trigger --> j0s0
+    skip1(["Test 跳過"])
+    ask1{"是 push？"}
+    ask1 -->|是| j1s0
+    ask1 -->|否| skip1
     j0s11 --> j1s0
+    j0s10 --> ask1
 ```
 
 ## Test 跑哪些測試
@@ -65,4 +70,5 @@ flowchart TB
 | `test_chat_graph_drift` | 問答流程少一條分支、改分支條件或改節點說明，檢查都會失敗；節點沒有說明就不產生文件。 |
 | `test_chat_examples_use_every_edge` | 頁面上的例子走過正式問答流程的每一條線，並涵蓋四種 status。 |
 | `test_ci_diagram_follows_the_conditions` | 隨機組合步驟與條件：沿著 CI 圖走到的步驟和結果，等於逐步判斷 `if` 的結果。 |
+| `test_ci_diagram_shows_what_follows_a_failed_job` | 前一個 job 失敗時，後面的 job 畫成跳過；有 `if` 例外的，先畫出決定要不要跑的問題。 |
 | `test_ci_page_refuses_what_it_cannot_draw` | `ci.yml` 出現沒解釋過的條件或設定時，產生器報錯，不會畫出錯的圖。 |

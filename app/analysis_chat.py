@@ -728,7 +728,7 @@ def model_messages(messages: list) -> str:
 
 
 class Conversation:
-    """使用者在地圖上放圖釘，用自然語言詢問附近的房價。同一段對話會沿用前幾輪的條件；條件存在記憶體，服務重啟就清空。
+    """使用者在地圖上放圖釘，用自然語言詢問附近的房價。同一段對話會沿用前幾輪的條件；條件存在記憶體；服務重啟或對話太多時，舊對話就不能接續。
 
     節點出錯時，這一輪中止並回報錯誤，不會產生回答。"""   # shown on docs/langgraph.md, as are the node docstrings below
 
@@ -757,12 +757,12 @@ class Conversation:
         self.graph = builder.compile(checkpointer=InMemorySaver())
 
     def _interpret(self, state: State) -> dict:
-        """呼叫語言模型，把問句轉成要改的查詢條件。"""
+        """呼叫語言模型，把問句轉成要改的查詢條件；少數問法再由固定規則改正。"""
         patch = self.interpret(state["question"], state.get("current"))
         return {"patch": requested_metric(state["question"], patch).model_dump()}
 
     def _merge(self, state: State) -> dict:
-        """把改動併入前幾輪的條件。不支援的問題設 `unsupported`，缺必要條件設 `clarify`。"""
+        """把改動併入前幾輪的條件。不支援的問題設 `unsupported`，缺必要條件或條件不適用設 `clarify`。"""
         patch = Patch.model_validate(state["patch"])
         pin = {"longitude": state["longitude"], "latitude": state["latitude"]}
         saved = state.get("current")

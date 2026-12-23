@@ -70,7 +70,11 @@ CI_CONDITIONS = {
     "github.event.pull_request.head.repo.full_name == github.repository": "分支在本 repo（不是 fork）",
     "github.event.pull_request.head.ref != github.event.repository.default_branch": "分支不是 main",
 }
-CI_JOB_KEYS = {"name", "needs", "runs-on", "timeout-minutes", "steps"}
+# A job with an `if` can run although the job it needs failed: the question that decides it.
+CI_JOB_CONDITIONS = {
+    "${{ !cancelled() && (github.event_name == 'push' || needs.lineage.result == 'success') }}": "是 push",
+}
+CI_JOB_KEYS = {"name", "if", "needs", "runs-on", "timeout-minutes", "steps"}
 CI_STEP_KEYS = {"name", "id", "if", "uses", "with", "run", "env", "shell"}
 
 
@@ -206,8 +210,8 @@ def chat_document(graph, route, intro: str, examples: list[tuple[str, list[str],
             + "[完整資料流程](data-flow.md)\n")
 
 
-def ci_job(prefix: str, job: dict, needed: bool) -> tuple[list[str], str, str | None]:
-    """Mermaid rows for one job, the box it starts at and the box where it has passed. A condition is asked once, not again before every step."""
+def ci_job(prefix: str, job: dict) -> tuple[list[str], str, dict]:
+    """Mermaid rows for one job, the box it starts at, and its boxes, including "passed" and "failed" where it can end so. A condition is asked once, not again before every step."""
     steps = []
     for step in job["steps"]:
         conditions = [part.strip() for part in " ".join(step.get("if", "").split()).split("&&") if part.strip()]
@@ -240,14 +244,14 @@ def ci_job(prefix: str, job: dict, needed: bool) -> tuple[list[str], str, str | 
             return here
         here = box(key, f'["{escape(name)}"]')
         if fails:
-            after = boxes.get("failed") or box("failed", f'(["{escape(job["name"])} 失敗{"，後面的 job 跳過" if needed else ""}"])')
+            after = boxes.get("failed") or box("failed", f'(["{escape(job["name"])} 失敗"])')
         else:
             after = walk(i + 1, known, refused)
         rows.append(f"        {here} --> {after}")
         return here
 
     start = walk(0, frozenset(), frozenset())
-    return rows, start, boxes.get("passed")
+    return rows, start, boxes
 
 
 def ci_graph(workflow: dict) -> str:
@@ -255,14 +259,28 @@ def ci_graph(workflow: dict) -> str:
     needs = {uid: [job["needs"]] if isinstance(job.get("needs"), str) else job.get("needs", []) for uid, job in jobs.items()}
     events = [event + (f"（{'、'.join(rule['branches'])}）" if rule else "")
               for event, rule in workflow[True].items()]   # YAML 1.1 reads the key `on` as true
-    out, starts, passed = ["flowchart TB", f'    trigger(["{escape("、".join(events))}"])'], {}, {}
+    out, starts, ends = ["flowchart TB", f'    trigger(["{escape("、".join(events))}"])'], {}, {}
     for i, (uid, job) in enumerate(jobs.items()):
         if unknown := sorted(job.keys() - CI_JOB_KEYS):
             raise ValueError(f"CI job {uid!r}: explain {unknown} in generate_lineage first")
-        rows, starts[uid], passed[uid] = ci_job(f"j{i}s", job, any(uid in other for other in needs.values()))
+        rows, starts[uid], ends[uid] = ci_job(f"j{i}s", job)
         out += [f'    subgraph j{i}["{escape(job["name"])}"]', *rows, "    end"]
-    for uid, before in needs.items():
-        out += [f"    {passed[other]} --> {starts[uid]}" for other in before] or [f"    trigger --> {starts[uid]}"]
+    for i, (uid, before) in enumerate(needs.items()):
+        condition = jobs[uid].get("if")
+        if condition and (condition not in CI_JOB_CONDITIONS or not before):
+            raise ValueError(f"CI job {uid!r}: explain {condition!r} in generate_lineage first")
+        if not before:
+            out.append(f"    trigger --> {starts[uid]}")
+        after_failure = f"skip{i}"
+        if any("failed" in ends[other] for other in before):
+            out.append(f'    skip{i}(["{escape(jobs[uid]["name"])} 跳過"])')
+            if condition:
+                after_failure = f"ask{i}"
+                out += [f'    ask{i}{{"{CI_JOB_CONDITIONS[condition]}？"}}',
+                        f"    ask{i} -->|是| {starts[uid]}", f"    ask{i} -->|否| skip{i}"]
+        for other in before:
+            out += [f"    {ends[other][end]} --> {target}" for end, target in
+                    (("passed", starts[uid]), ("failed", after_failure)) if end in ends[other]]
     return "\n".join(out) + "\n"
 
 

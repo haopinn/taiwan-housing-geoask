@@ -6,7 +6,7 @@ from hypothesis import given, strategies as st
 from langgraph.graph import END, START, StateGraph
 
 from scripts import generate_lineage
-from scripts.generate_lineage import CI_CONDITIONS, chat_document, chat_examples, ci_job, documents, manifest_graph, matches_dlin, sync_documents
+from scripts.generate_lineage import CI_CONDITIONS, CI_JOB_CONDITIONS, chat_document, chat_examples, ci_graph, ci_job, documents, manifest_graph, matches_dlin, sync_documents
 
 SOURCE = "source.house_pricing.silver_raw.sales"
 STAGING = "model.house_pricing.stg_sales"
@@ -169,7 +169,7 @@ def test_ci_diagram_follows_the_conditions(steps, true):
             if fails:
                 result = "Job 失敗"
                 break
-    rows, here, _ = ci_job("n", job, False)
+    rows, here, _ = ci_job("n", job)
     labels = dict(re.match(r'\s*(\w+)[\[({]+"(.*)"', row).groups() for row in rows if "-->" not in row)
     arrows = {(source, answer): target for source, answer, target in
               (re.fullmatch(r"\s*(\w+) -->(?:\|(.)\|)? (\w+)", row).groups() for row in rows if "-->" in row)}
@@ -186,8 +186,29 @@ def test_ci_diagram_follows_the_conditions(steps, true):
     assert visited == expected
 
 
+def two_jobs(**extra):
+    first = {"name": "First", "steps": [{"name": "gate", "if": next(iter(CI_CONDITIONS)), "run": "exit 1"}]}
+    return {True: {"pull_request": None}, "jobs": {
+        "first": first, "second": {"name": "Second", "needs": "first", "steps": [{"name": "work", "run": "true"}], **extra}}}
+
+
+def test_ci_diagram_shows_what_follows_a_failed_job():
+    """前一個 job 失敗時，後面的 job 畫成跳過；有 `if` 例外的，先畫出決定要不要跑的問題。"""
+    def after_failure(**extra):
+        diagram = ci_graph(two_jobs(**extra))
+        failed = re.search(r'(\w+)\(\["First 失敗"\]\)', diagram)[1]
+        target = re.search(rf"^    {failed} --> (\w+)$", diagram, re.MULTILINE)[1]
+        return diagram, target
+    assert after_failure()[1] == "skip1"
+    diagram, target = after_failure(**{"if": next(iter(CI_JOB_CONDITIONS))})
+    assert target == "ask1" and "ask1 -->|是| j1s0" in diagram and "ask1 -->|否| skip1" in diagram
+
+
 def test_ci_page_refuses_what_it_cannot_draw():
     """`ci.yml` 出現沒解釋過的條件或設定時，產生器報錯，不會畫出錯的圖。"""
     for extra in ({"if": "github.actor == 'x'"}, {"if": " || ".join(CI_CONDITIONS)}, {"continue-on-error": True}):
         with pytest.raises(ValueError, match="explain"):
-            ci_job("n", {"name": "Job", "steps": [{"name": "step", "run": "true", **extra}]}, False)
+            ci_job("n", {"name": "Job", "steps": [{"name": "step", "run": "true", **extra}]})
+    for extra in ({"if": "${{ always() }}"}, {"strategy": {}}):
+        with pytest.raises(ValueError, match="explain"):
+            ci_graph(two_jobs(**extra))
