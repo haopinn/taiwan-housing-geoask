@@ -73,6 +73,40 @@
     "intent": "unsupported",
     "reason": "other_place"
    }
+  },
+  {
+   "id": "ping-1",
+   "question": "大樓每坪賣多少？",
+   "expect": {
+    "intent": "query",
+    "query": {
+     "analysis": "summary",
+     "building_types": [
+      "highrise"
+     ]
+    }
+   }
+  },
+  {
+   "id": "ping-2",
+   "question": "近一年每坪多少？",
+   "expect": {
+    "intent": "query",
+    "query": {
+     "analysis": "summary",
+     "months": 12
+    }
+   }
+  },
+  {
+   "id": "ping-3",
+   "question": "每坪 60 萬以內的成交占幾成？",
+   "expect": {
+    "intent": "query",
+    "query": {
+     "analysis": "summary"
+    }
+   }
   }
  ],
  "dialogues": [
@@ -149,6 +183,29 @@
       "intent": "query",
       "query": {
        "kind": "resale"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "ping-d1",
+   "turns": [
+    {
+     "question": "這附近的總價大多落在哪裡？",
+     "expect": {
+      "intent": "query",
+      "query": {
+       "analysis": "total_hist"
+      }
+     }
+    },
+    {
+     "question": "那每坪呢？",
+     "expect": {
+      "intent": "query",
+      "query": {
+       "analysis": "summary"
       }
      }
     }

@@ -173,9 +173,9 @@ def test_district_and_building_comparisons_use_different_tools(monkeypatch):
 WHOLE_HOME = [{**DEFAULT_QUERY, "analysis": "total_hist"}, {**DEFAULT_QUERY, "analysis": "budget", "budget_wan": 2000.0}]
 
 
-@given(ask=st.sampled_from(["每坪多少？", "一坪多少錢", "單價多少", "買一坪要花多少錢？", "每坪 60 萬以內的成交占幾成？", "單價六十萬以上的多嗎"]),
+@given(ask=st.sampled_from(["每坪多少？", "一坪多少錢", "單價多少", "買一坪要花多少錢？", "每坪 60 萬以內的成交占幾成？", "單價六十萬以上的多嗎", "一坪大概多少錢？"]),
        about=st.sampled_from(["", "近一年", "大樓", "這附近近兩年公寓", "30 坪的", "這個行政區", "那"]),
-       guess=st.sampled_from(["total_hist", "budget"]), amount=st.sampled_from([None, 60.0]),
+       guess=st.sampled_from([None, "total_hist", "budget"]), amount=st.sampled_from([None, 60.0]),
        query=st.sampled_from([None, *WHOLE_HOME]))
 def test_a_price_per_ping_is_never_answered_with_the_price_of_a_home(ask, about, guess, amount, query):
     with pytest.MonkeyPatch.context() as monkeypatch:

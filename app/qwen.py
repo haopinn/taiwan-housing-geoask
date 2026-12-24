@@ -299,9 +299,9 @@ def ground(text: str, patch: Patch, query: dict | None) -> Patch:
     elif query and not ANALYSIS_CUE.search(text):
         values["analysis"] = None
     analysis = values["analysis"] or current["analysis"]
-    if PER_PING.search(text) and "總價" not in text and (analysis == "total_hist" or analysis == "budget" and (
+    if PER_PING.search(text) and "總價" not in text and (analysis in (None, "total_hist") or analysis == "budget" and (
             values["budget_wan"] is None or PER_PING_AMOUNT.search(text))):
-        # Both analyses price the whole home; the question asks for a price per ping.
+        # The model named no analysis, or one that prices the whole home; the question asks for a price per ping.
         values["analysis"], values["budget_wan"] = "summary", None
     values["kind"] = market(text, values["chart"] or {}, current)
     return Patch.model_validate(values)
