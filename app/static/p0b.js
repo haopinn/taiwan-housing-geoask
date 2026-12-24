@@ -1,5 +1,5 @@
 const EMPTY = { type: 'FeatureCollection', features: [] };
-const CIRCLE_MAX_ZOOM = 13; // from here every 500 m cell would be a circle of its own and the grid would show
+const CIRCLE_MAX_ZOOM = 15; // from zoom 13 each circle is one 500 m cell, drawn at the centre of the cell
 const TAIWAN = [[119.2, 21.8], [122.1, 25.4]];
 const mapNode = document.querySelector('#map');
 const statusNode = document.querySelector('#map-status');
@@ -105,15 +105,19 @@ function buildMap() {
         map.setLayoutProperty(layer, 'visibility', visible ? 'visible' : 'none');
       });
       const showPoints = () => show(['transactions'], points.checked);
+      // A pin hides the public circles: near it they read as places where the deals are.
+      const showCircles = () => show(['cell-circles', 'cell-circle-count'],
+        density.checked && !window.pinInvestigation?.pin());
       const showDensity = () => {
         if (points) source.setClusterOptions({ cluster: density.checked });
-        show(['cell-circles', 'cell-circle-count'], density.checked);
+        showCircles();
       };
       // The browser may restore unticked boxes on reload.
       if (points && !points.checked) showPoints();
       if (!density.checked) showDensity();
       points?.addEventListener('change', showPoints);
       density.addEventListener('change', showDensity);
+      document.addEventListener('pinchange', showCircles);
       window.transactionDeals?.attach(map);
       window.pinInvestigation?.attach(map);
       map.on('click', 'clusters', async (event) => {

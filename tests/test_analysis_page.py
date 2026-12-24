@@ -111,6 +111,7 @@ def test_the_public_map_offers_only_the_deal_count(page, public_page):
     _, private = page
     assert layers(public_page) == ["density"] and "成交筆數" in public_page
     assert "近 36 個月" in public_page and "少於 5 筆" in public_page
+    assert "圓圈在 500 公尺方格中心，不是成交位置" in public_page and "方格中心" not in private
     assert layers(private) == ["transactions", "density"]
     for gone in ("p0b-deals.js", "成交點", "看明細", "點一下"):
         assert gone in private and gone not in public_page
@@ -132,6 +133,9 @@ def test_the_map_script_draws_cells_only_when_the_server_sends_them():
     script = (STATIC / "p0b.js").read_text(encoding="utf-8")
     assert "'cells' in overview" in script and "overview.points" in script
     assert "clusterProperties" in script and "innerHTML" not in script
+    # The pin hides the circles: one script announces the pin, the other listens.
+    assert "addEventListener('pinchange'" in script
+    assert (STATIC / "p0b-pin.js").read_text(encoding="utf-8").count("new Event('pinchange')") == 2      # placed, removed
     if node := shutil.which("node"):
         assert subprocess.run([node, "--check", str(STATIC / "p0b.js")], capture_output=True).returncode == 0
 
