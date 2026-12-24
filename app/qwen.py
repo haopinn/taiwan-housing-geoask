@@ -85,6 +85,8 @@ TOTAL_PATTERNS = (
 # A 地下 or B before the number makes it a basement level, and 一層兩戶 is a layout, not a floor.
 FLOOR = re.compile(rf"(?<!地下)(?<![Bb])(?P<n>{FLOOR_NUMBER})[樓層Ff](?!{FLOOR_NUMBER}戶)")
 ANALYSIS_CUE = re.compile(r"行情|概況|成交量|房價|價格|單價|價差|分布|分佈|趨勢|走勢|漲|比較|比起來|相比|貴|便宜|預算|涵蓋|買得|佔|占|合理|估|多少錢|月租多少|關聯|關係")
+PER_PING = re.compile(r"每坪|(?<![\d零一二兩三四五六七八九十百])一坪|單價")  # 「二十一坪」 is a size
+PER_PING_AMOUNT = re.compile(rf"(?:{PER_PING.pattern})[^，,。？?！!；;]*萬")  # 「每坪 60 萬以內」 is no budget for a home
 
 
 def radius(text: str) -> int | None:
@@ -296,5 +298,10 @@ def ground(text: str, patch: Patch, query: dict | None) -> Patch:
         values["analysis"] = "vs_district"
     elif query and not ANALYSIS_CUE.search(text):
         values["analysis"] = None
+    analysis = values["analysis"] or current["analysis"]
+    if PER_PING.search(text) and "總價" not in text and (analysis == "total_hist" or analysis == "budget" and (
+            values["budget_wan"] is None or PER_PING_AMOUNT.search(text))):
+        # Both analyses price the whole home; the question asks for a price per ping.
+        values["analysis"], values["budget_wan"] = "summary", None
     values["kind"] = market(text, values["chart"] or {}, current)
     return Patch.model_validate(values)

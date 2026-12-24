@@ -1,4 +1,4 @@
-"""問答｜本機 Qwen 判讀出的期間、半徑、市場與樓層，一律以問題原文為準；有衝突只重試一次，不會覆寫已存的條件；過去漲跌與「整個區」不誤拒，點名其他地方仍拒答。
+"""問答｜本機 Qwen 判讀出的期間、半徑、市場與樓層，一律以問題原文為準；問每坪不會答成整戶總價；有衝突只重試一次，不會覆寫已存的條件；過去漲跌與「整個區」不誤拒，點名其他地方仍拒答。
 
 Offline regressions for the opt-in P0b Qwen path.
 """
@@ -168,6 +168,37 @@ def test_district_and_building_comparisons_use_different_tools(monkeypatch):
     scripted(monkeypatch, analysis="by_type")
     assert qwen.interpret_local("圖釘和本區的價差", None).analysis == "vs_district"
     assert qwen.interpret_local("本區附近公寓和大樓的價差", None).analysis == "by_type"
+
+
+WHOLE_HOME = [{**DEFAULT_QUERY, "analysis": "total_hist"}, {**DEFAULT_QUERY, "analysis": "budget", "budget_wan": 2000.0}]
+
+
+@given(ask=st.sampled_from(["每坪多少？", "一坪多少錢", "單價多少", "買一坪要花多少錢？", "每坪 60 萬以內的成交占幾成？", "單價六十萬以上的多嗎"]),
+       about=st.sampled_from(["", "近一年", "大樓", "這附近近兩年公寓", "30 坪的", "這個行政區", "那"]),
+       guess=st.sampled_from(["total_hist", "budget"]), amount=st.sampled_from([None, 60.0]),
+       query=st.sampled_from([None, *WHOLE_HOME]))
+def test_a_price_per_ping_is_never_answered_with_the_price_of_a_home(ask, about, guess, amount, query):
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        scripted(monkeypatch, analysis=guess, budget_wan=amount)
+        read = qwen.interpret_local(about + ask, query)
+    assert (read.analysis, read.budget_wan) == ("summary", None)
+
+
+@pytest.mark.parametrize(("text", "guess", "amount"), [
+    ("每坪和總價各多少？", "total_hist", None), ("每坪多少？2000 萬能買到幾成？", "budget", 2000.0), ("2000 萬能買到幾成，每坪多少？", "budget", 2000.0),
+    ("公寓和大樓每坪差多少？", "by_type", None), ("屋齡和單價有關係嗎", "age_price", None), ("近三年單價走勢", "trend", None),
+    ("30 坪、屋齡 10 年、三房大樓每坪合理多少？", "estimate", None), ("一般人的預算能買到幾成？", "budget", None)])
+def test_other_questions_keep_the_analysis_the_model_chose(monkeypatch, text, guess, amount):
+    scripted(monkeypatch, analysis=guess, budget_wan=amount)
+    read = qwen.interpret_local(text, None)
+    assert (read.analysis, read.budget_wan) == (guess, amount)
+
+
+@given(size=st.integers(2, 99), chinese=st.booleans())
+def test_the_size_of_a_home_is_not_a_price_per_ping(size, chinese):
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        scripted(monkeypatch, analysis="total_hist")
+        assert qwen.interpret_local(f"{spelled(size) if chinese else size}坪的房子一戶多少錢？", None).analysis == "total_hist"
 
 
 def test_chart_edits_keep_unmentioned_query_and_axes(monkeypatch):
