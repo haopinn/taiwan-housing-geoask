@@ -237,7 +237,6 @@ function placeMarker(lngLat) {
   } else {
     pinMarker.setLngLat(pinLngLat);
   }
-  document.dispatchEvent(new Event('pinchange'));
   pinStatus.textContent = '';
   loadOverview();
 }
@@ -246,7 +245,6 @@ function removeMarker() {
   pinMarker?.remove();
   pinMarker = null;
   pinLngLat = null;
-  document.dispatchEvent(new Event('pinchange'));
   pinStatus.textContent = PIN_HINT;
   pinRequest?.abort();
   pinRequest = null;

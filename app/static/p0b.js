@@ -105,19 +105,15 @@ function buildMap() {
         map.setLayoutProperty(layer, 'visibility', visible ? 'visible' : 'none');
       });
       const showPoints = () => show(['transactions'], points.checked);
-      // A pin hides the public circles: near it they read as places where the deals are.
-      const showCircles = () => show(['cell-circles', 'cell-circle-count'],
-        density.checked && !window.pinInvestigation?.pin());
       const showDensity = () => {
         if (points) source.setClusterOptions({ cluster: density.checked });
-        showCircles();
+        show(['cell-circles', 'cell-circle-count'], density.checked);
       };
       // The browser may restore unticked boxes on reload.
       if (points && !points.checked) showPoints();
       if (!density.checked) showDensity();
       points?.addEventListener('change', showPoints);
       density.addEventListener('change', showDensity);
-      document.addEventListener('pinchange', showCircles);
       window.transactionDeals?.attach(map);
       window.pinInvestigation?.attach(map);
       map.on('click', 'clusters', async (event) => {

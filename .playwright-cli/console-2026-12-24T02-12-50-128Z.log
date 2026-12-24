@@ -1,0 +1,4 @@
+[     438ms] [WARNING] [.WebGL-0x2614002f7e00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels @ http://127.0.0.1:8011/:1
+[     508ms] [WARNING] [.WebGL-0x2614002f7e00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels @ http://127.0.0.1:8011/:1
+[     526ms] [WARNING] [.WebGL-0x2614002f7e00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels @ http://127.0.0.1:8011/:1
+[     548ms] [WARNING] [.WebGL-0x2614002f7e00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat) @ http://127.0.0.1:8011/:1

@@ -133,9 +133,6 @@ def test_the_map_script_draws_cells_only_when_the_server_sends_them():
     script = (STATIC / "p0b.js").read_text(encoding="utf-8")
     assert "'cells' in overview" in script and "overview.points" in script
     assert "clusterProperties" in script and "innerHTML" not in script
-    # The pin hides the circles: one script announces the pin, the other listens.
-    assert "addEventListener('pinchange'" in script
-    assert (STATIC / "p0b-pin.js").read_text(encoding="utf-8").count("new Event('pinchange')") == 2      # placed, removed
     if node := shutil.which("node"):
         assert subprocess.run([node, "--check", str(STATIC / "p0b.js")], capture_output=True).returncode == 0
 
