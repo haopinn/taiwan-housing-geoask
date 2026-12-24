@@ -164,7 +164,6 @@ function drawChart(years, presale) {
 }
 
 function showOverview(data) {
-  pinMap.getSource('pin-points').setData(data?.points ?? PIN_EMPTY);
   pinMap.getSource('pin-range').setData(data?.range ?? PIN_EMPTY);
   chartYears = data?.years ?? [];
   chartPresale = data?.presale?.years ?? [];
@@ -173,7 +172,7 @@ function showOverview(data) {
 }
 
 function homeSummaryText(data) {
-  if (data.status === 'outside') return '圖釘不在臺灣本島的村里範圍內，沒有成交資料。';
+  if (data.status === 'outside') return '圖釘不在臺灣本島範圍內，沒有成交資料。';
   if (!data.n) return '1 公里內沒有已定位的成屋成交。';
   const few = data.sites < 20 ? '位置不足 20 處，僅供參考。' : '';
   return `1 公里內已定位成屋成交 ${pinText(data.n)} 筆（${pinText(data.sites)} 處位置），含公寓、華廈和住宅大樓。`
@@ -257,7 +256,6 @@ function setPinOn(on) {
   pinOn = on;
   toggleButton.setAttribute('aria-pressed', String(on));
   pinPanel.hidden = !on;
-  document.body.classList.toggle('pin-on', on);
   pinMap?.getCanvas().style.setProperty('cursor', on ? 'crosshair' : '');
   if (!on || !pinLngLat) removeMarker();
 }
@@ -267,17 +265,9 @@ window.pinInvestigation = {
   pin: () => pinLngLat,
   attach(map) {
     pinMap = map;
-    map.addSource('pin-points', { type: 'geojson', data: PIN_EMPTY });
     map.addSource('pin-range', { type: 'geojson', data: PIN_EMPTY });
     map.addLayer({ id: 'pin-range-line', source: 'pin-range', type: 'line', paint: {
       'line-color': '#1f5f9e', 'line-width': 2, 'line-dasharray': [3, 2],
-    } });
-    map.addLayer({ id: 'pin-points', source: 'pin-points', type: 'circle', paint: {
-      'circle-radius': ['interpolate', ['linear'], ['get', 'n'], 1, 5, 10, 12],
-      'circle-color': '#1f5f9e',
-      'circle-opacity': 0.55,
-      'circle-stroke-color': '#fff',
-      'circle-stroke-width': 0.8,
     } });
     map.on('click', (event) => {
       // A click on a transaction dot opens its details instead (p0b-deals.js).

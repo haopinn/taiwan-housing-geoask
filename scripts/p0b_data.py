@@ -1,4 +1,4 @@
-"""Shared P0b helpers: the Taipei date, the boundary version, and the boundary re-exports.
+"""Shared P0b helpers: the Taipei date and the boundary re-exports.
 
 The village-coded transactions this module used to assemble now come from the Silver dbt build
 (scripts/build_silver.py, app/silver.py).
@@ -15,7 +15,6 @@ from scripts.moa_villages import (  # noqa: F401  (re-exported for existing call
 from scripts.p0a_data import read_matched
 
 ROOT = Path(__file__).resolve().parents[1]
-BOUNDARY_VERSION = "2026-08-17"
 TAIPEI = timezone(timedelta(hours=8))
 
 

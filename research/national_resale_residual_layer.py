@@ -11,8 +11,9 @@ import shapely
 from pyproj import Transformer
 
 from research.national_resale_backtest import MODELS, TEST_YEAR, _write_new, load_snapshot, predict_rows
-from scripts.moa_villages import BOUNDARY, COORD_GRID, load_boundary
+from scripts.moa_villages import BOUNDARY, load_boundary
 
+COORD_GRID = 1e-6
 MIN_DISTRICT_ROWS = 5
 METHODS = ("extra_trees", "kriging")
 

@@ -26,7 +26,7 @@ from scripts.moa_villages import load_boundary
 from test_analysis_chat import patch
 from test_analysis_query import PLACE, SQM_PER_PING, TODAY, X, Y, book, deal, points, query, source_row, write_batches
 from test_p0b_data import P_V1, P_V2, boundary, geocode, wgs
-from test_p0b_service import A, ORIGIN, FakeClassifier, live_world, located, silver
+from test_p0b_service import ORIGIN, live_world, located, silver
 
 PUBLIC = "https://demo.example.test"
 RECENT = date(2026, 6, 1)
@@ -34,28 +34,25 @@ RECENT = date(2026, 6, 1)
 
 # ---------- the map ----------
 
-def cells_of(rows, tmp_path):
-    prepared, _source, served = live_world(tmp_path, rows)
-    return json.loads(p0b.SilverMap(served, prepared, public=True).view().body)
+def cells_of(rows):
+    source, _served = live_world(rows, public=True)
+    return json.loads(source.view().body)
 
 
-def test_a_cell_needs_five_deals_and_gives_their_count_and_median(tmp_path):
+def test_a_cell_needs_five_deals_and_gives_their_count_at_its_centre():
     five = [located(i, P_V1, price) for i, price in enumerate([10.0, 20.0, 30.0, 40.0, 50.0], 1)]
-    body = cells_of(five, tmp_path)
-    assert set(body) == {"revision", "boundary_version", "window", "count", "cells"} and body["count"] == 5
+    body = cells_of(five)
+    assert set(body) == {"revision", "window", "count", "cells"} and body["count"] == 5
     assert body["window"] == {"start": "2023-12-03", "end": "2026-12-03"}
     [cell] = body["cells"]["features"]
-    lon, lat = wgs(250250, 2770250)                                   # the centre of the 500 m cell, not a deal
-    assert cell["properties"] == {"n": 5, "median": 30.0, "lon": pytest.approx(lon, abs=1e-5), "lat": pytest.approx(lat, abs=1e-5)}
-    ring = cell["geometry"]["coordinates"][0]
-    assert ring[0] == ring[-1] and len(ring) == 5
-    assert ring[0] == pytest.approx(list(wgs(250000, 2770000)), abs=1e-5)
+    assert cell["properties"] == {"n": 5} and cell["geometry"]["type"] == "Point"
+    assert cell["geometry"]["coordinates"] == pytest.approx(list(wgs(250250, 2770250)), abs=1e-5)      # the centre, not a deal
 
 
-def test_four_deals_or_deals_before_the_window_give_no_cell(tmp_path):
+def test_four_deals_or_deals_before_the_window_give_no_cell():
     four = [located(i, P_V1, 10.0 * i) for i in range(1, 5)]
     old = [located(9, P_V1, 50.0, year=2023)]                         # 2023-10-15, before the 36 months
-    body = cells_of(four + old, tmp_path)
+    body = cells_of(four + old)
     assert body["cells"]["features"] == [] and body["count"] == 0
 
 
@@ -137,14 +134,12 @@ def pin_rows(n, year=2025, x=X, price=50.0):
     return [{"trade_date": date(year, 3, 1), "price_wan_ping": price + i, "x": x, "y": Y, "location_group": i} for i in range(n)]
 
 
-def test_a_year_or_a_cell_with_four_deals_keeps_its_count_only():
+def test_a_year_with_four_deals_keeps_its_count_only():
     result = history(pin_rows(4) + pin_rows(5, 2026), X, Y, TODAY, pin_rows(4), public=True)
     assert result["years"][-2] == {"year": 2025, "n": 4, "sites": 4, "mean": None, "lower": None, "upper": None}
     assert result["years"][-1] == {"year": 2026, "n": 5, "sites": 5, "mean": 52.0, "lower": 50.4, "upper": 53.6}
     assert result["presale"]["years"][-2]["mean"] is None
-    assert [f["properties"]["n"] for f in result["points"]["features"]] == [9]
     assert result["latest_trade_date"] == "2026-03-01" and result["presale"]["latest_trade_date"] is None
-    assert history(pin_rows(4), X, Y, TODAY, [], public=True)["points"]["features"] == []
 
 
 # ---------- invariants over any deals ----------
@@ -173,19 +168,17 @@ def test_every_public_group_has_at_least_five_deals(rows):
 
 @settings(deadline=None, max_examples=40)
 @given(st.dictionaries(st.tuples(st.integers(0, 3), st.integers(0, 2)), st.lists(st.floats(5, 300), min_size=1, max_size=9), max_size=6))
-def test_every_map_cell_has_at_least_five_deals_and_the_median_of_them(groups):
+def test_every_map_cell_has_at_least_five_deals_and_sits_at_its_centre(groups):
     places = [(cx, cy, price) for (cx, cy), prices in groups.items() for price in prices]
     rows = [located(i, (250100 + 500 * cx, 2770100 + 500 * cy), price) for i, (cx, cy, price) in enumerate(places)]
     body = p0b.cell_body(silver("b", rows).located, date(2026, 12, 3))
-    kept = {key: sorted(prices) for key, prices in groups.items() if len(prices) >= 5}
+    kept = {key: len(prices) for key, prices in groups.items() if len(prices) >= 5}
     features = body["cells"]["features"]
-    assert sorted(f["properties"]["n"] for f in features) == sorted(map(len, kept.values()))
-    assert body["count"] == sum(map(len, kept.values()))
-    for (cx, cy), prices in kept.items():
-        lon, lat = TO_4326.transform(250250 + 500 * cx, 2770250 + 500 * cy)
-        [found] = [f["properties"] for f in features if math.dist((f["properties"]["lon"], f["properties"]["lat"]), (lon, lat)) < 1e-4]
-        middle = (prices[(len(prices) - 1) // 2] + prices[len(prices) // 2]) / 2
-        assert found["n"] == len(prices) and found["median"] == pytest.approx(middle, abs=0.051)
+    assert len(features) == len(kept) and body["count"] == sum(kept.values())
+    for (cx, cy), n in kept.items():
+        centre = TO_4326.transform(250250 + 500 * cx, 2770250 + 500 * cy)
+        [found] = [f for f in features if math.dist(f["geometry"]["coordinates"], centre) < 1e-4]
+        assert found["properties"] == {"n": n}                                  # the count and nothing else
 
 
 # ---------- the whole public service, started through main() ----------
@@ -259,14 +252,10 @@ def started(world, monkeypatch, argv):
 
 
 def replies(app, pin, dot):
-    """Every data endpoint: the map, the villages, the deals at one dot, and at the pin its summary and every question."""
+    """Every data endpoint: the map, the deals at one dot, and at the pin its summary and every question."""
     out = {}
     with TestClient(app, base_url=ORIGIN["Origin"]) as client:
         out["overview"] = client.get("/api/overview")
-        for code in (A, "1000102001"):
-            out[f"scope {code}"] = client.get("/api/scope", params={"village_code": code})
-            for question in ("count", "annual_median"):
-                out[f"chat {code} {question}"] = client.post("/api/chat", headers=ORIGIN, json={"village_code": code, "question_id": question})
         at_dot, at_pin = ({"longitude": lon, "latitude": lat} for lon, lat in (dot, pin))
         out["deals"] = client.post("/api/deals", headers=ORIGIN, json=at_dot)
         out["pin"] = client.post("/api/pin-overview", headers=ORIGIN, json=at_pin)
@@ -333,7 +322,7 @@ def test_the_bait_is_found_where_the_public_switch_is_missing(world, monkeypatch
     assert leaks(replies(started(world, monkeypatch, PUBLIC_ARGS), pin, bait[0]), bait)
 
 
-def test_a_public_app_over_a_private_map_refuses_to_start(tmp_path):
-    prepared, source, _ = live_world(tmp_path)
+def test_a_public_app_over_a_private_map_refuses_to_start():
+    source, _ = live_world()
     with pytest.raises(ValueError, match="public"):
-        p0b.create_app(source, prepared, FakeClassifier(), public_origin=PUBLIC)
+        p0b.create_app(source, public_origin=PUBLIC)

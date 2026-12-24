@@ -1,6 +1,6 @@
 """The served Silver build (P2a): dbt products loaded once per build. CURRENT decides which build is served.
 
-Every component reads the same build: the map, the village panel, the deal details, the pin overview and the chat.
+Every component reads the same build: the map, the deal details, the pin overview and the chat.
 The build ID is the revision they report.
 """
 from __future__ import annotations
@@ -18,8 +18,7 @@ from scripts.build_silver import OUTPUT_ROOT, current_build
 from scripts.moa_villages import BuildError
 from scripts.pin_valuation_data import _TO_3826
 
-LOCATED_COLUMNS = ("deal_id", "release", "row_id", "longitude", "latitude", "village_code", "village_status",
-                   "precision")
+LOCATED_COLUMNS = ("deal_id", "release", "row_id", "longitude", "latitude", "precision")
 TRAINING_SCHEMA = {**DEAL_SCHEMA, "floor": pl.Int64, "total_floors": pl.Int64}
 
 

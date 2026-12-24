@@ -48,12 +48,6 @@ table { inline-size: 100%; border-collapse: collapse; font-size: .87rem; }
 caption { text-align: start; padding-block: .3rem; }
 tr { border-block-end: 1px solid #d6e0db; }
 th, td { text-align: start; padding: .32rem .2rem; font-variant-numeric: tabular-nums; }
-.question-panel { margin-block-start: .9rem; }
-#questions { display: flex; flex-wrap: wrap; gap: .35rem; }
-#questions button { padding: .35rem .6rem; border: 1px solid #285d4f; border-radius: .35rem; background: #f0f7f2; color: #19382e; font: inherit; font-size: .85rem; text-align: start; cursor: pointer; }
-#questions button[aria-disabled="true"] { opacity: .6; cursor: wait; }
-#answer { font-size: .9rem; }
-#answer:empty { margin: 0; }
 .notes { margin: .6rem 0 0; padding-inline-start: 1.1rem; font-size: .78rem; color: #465853; }
 
 @media (max-width: 48rem) {
