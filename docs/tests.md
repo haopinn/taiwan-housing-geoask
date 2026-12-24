@@ -89,8 +89,8 @@
 |---|---|
 | [test_analysis_page.py](../tests/test_analysis_page.py) | 問答頁的必要元件都在，頁面程式不用會插入 HTML 的寫法；公開版頁面沒有單筆成交的入口，隱藏的分組會標明「少於 5 筆」。 |
 | [test_deals.py](../tests/test_deals.py) | 點地圖上的一點會列出該點的所有成交，新的在前；缺的欄位不顯示也不猜，出錯時不洩漏路徑。 |
-| [test_demo.py](../tests/test_demo.py) | demo 的數字和它自我檢查的預期一致；地圖、村里、落釘與問答讀同一個版本，換版時一起換，同一次請求不會混到兩版。 |
-| [test_p0b_service.py](../tests/test_p0b_service.py) | 地圖與村里面板跟著上線的版本更新，沒有可用版本時回報錯誤、不洩漏路徑；其他網站送來的請求會拒絕，村里名稱不送給外部模型。 |
+| [test_demo.py](../tests/test_demo.py) | demo 的數字和它自我檢查的預期一致；地圖、落釘與問答讀同一個版本，換版時一起換，同一次請求不會混到兩版。 |
+| [test_p0b_service.py](../tests/test_p0b_service.py) | 地圖跟著上線的版本更新，沒有可用版本時回報錯誤、不洩漏路徑；其他網站送來的請求會拒絕；已移除的村里與舊落釘入口不會再回應。 |
 | [test_public_site.py](../tests/test_public_site.py) | 公開網站不送出單筆成交：不到 5 筆就不給價格統計；放進誘餌成交實測，它的地址、總價與位置不出現在任何回應。 |
 
 ## 文件與 CI
