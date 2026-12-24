@@ -34,7 +34,7 @@ def post(session, **body):
 def asked(monkeypatch, tmp_path):
     """A served chat with one answered, traced turn: (session, trace path, thread_id)."""
     chat, path = local_chat(monkeypatch, tmp_path, analysis="summary", months=12)
-    with client(tmp_path / "world", chat) as session:
+    with client(chat) as session:
         reply = session.post("/api/ask", headers=ORIGIN,
                              json={"question": "最近一年房價", "longitude": LON, "latitude": LAT})
         assert reply.status_code == 200 and reply.json()["turn"] == 1
@@ -92,8 +92,8 @@ def test_a_failed_write_is_reported_and_its_text_never_logged(asked, monkeypatch
     assert "秘密的抱怨" not in caplog.text
 
 
-def test_without_a_trace_there_is_no_feedback(tmp_path):
-    with client(tmp_path, None) as session:
+def test_without_a_trace_there_is_no_feedback():
+    with client(None) as session:
         response = post(session, thread_id="t", turn=1, rating="up")
     assert (response.status_code, response.json()["detail"]) == (503, "尚未設定回饋。")
 

@@ -110,12 +110,12 @@ export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 POLARS_MAX_THR
 
 `metrics.json` 是原始發布結果，診斷和測速讀取它來核對快照與樣本數。若只有快照檔，先將回測輸出命名為 `metrics.json`。檔案內含各門檻同樣本 MAE、覆蓋率和分縣市、月份、鄰點數的彙總。原始回測重跑兩次，除耗時外的輸出相同。另以全距離掃描核對了 16,793 筆測試的鄰點分組。資料建置入口是 `.venv/bin/python -m research.national_resale_data --output <新目錄>`。
 
-## P0b 行政區誤差圖層
+## 行政區誤差圖層
 
-勾選「2023 估價誤差」可依模型的行政區 MAE 著色。點區域可比較兩種模型的 MAE、有號殘差中位數及共同樣本數。資料來自上述 10,473 筆五方法共同測試交易，按 P0b 既有 NLSC 界線落區，每區至少 5 筆才著色。這版涵蓋 86 個行政區、10,452 筆，GeoJSON 只含行政區幾何與彙總。
+地圖曾有「2023 估價誤差」圖層，2026-12-24 移除，資料仍可用下方指令重建。它依模型的行政區 MAE 著色，並列出兩種模型的 MAE、有號殘差中位數及共同樣本數。資料來自上述 10,473 筆五方法共同測試交易，按 NLSC 界線落區，每區至少 5 筆才著色。這版涵蓋 86 個行政區、10,452 筆，GeoJSON 只含行政區幾何與彙總。
 
 ```sh
 .venv/bin/python -m research.national_resale_residual_layer \
   --snapshot data/national-resale-90d-2026-12-10-v2 \
-  --output app/static/backtest-residuals.geojson
+  --output data/national-resale-90d-2026-12-10-v2/backtest-residuals-new.geojson
 ```

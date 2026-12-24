@@ -1,4 +1,4 @@
-"""網站與公開範圍｜demo 的數字和它自我檢查的預期一致；地圖、村里、落釘與問答讀同一個版本，換版時一起換，同一次請求不會混到兩版。
+"""網站與公開範圍｜demo 的數字和它自我檢查的預期一致；地圖、落釘與問答讀同一個版本，換版時一起換，同一次請求不會混到兩版。
 
 The public demo must keep serving the numbers its own self-check expects.
 """
@@ -29,7 +29,7 @@ def test_demo_takes_a_thumbs_down(tmp_path, monkeypatch):
 
 
 def test_every_component_reports_the_served_build_and_follows_a_new_one(tmp_path, monkeypatch):
-    """Principle 9: map, village panel, pin overview and chat read one build; its ID is their revision."""
+    """Principle 9: map, pin overview and chat read one build; its ID is their revision."""
     monkeypatch.setattr(p0b, "taipei_today", p0b.taipei_today)
     app = build(tmp_path)
     lon, lat = wgs(*P_V1)
@@ -37,7 +37,6 @@ def test_every_component_reports_the_served_build_and_follows_a_new_one(tmp_path
 
     def revisions(session):
         return {session.get("/api/overview").json()["revision"],
-                session.get("/api/scope", params={"village_code": "1000101001"}).json()["revision"],
                 session.post("/api/pin-overview", headers=ORIGIN, json=point).json()["revision"],
                 session.post("/api/ask", headers=ORIGIN, json={**point, "question": "近一年走勢"}).json()["revision"]}
 

@@ -76,8 +76,8 @@
 
     // An open side panel lies over the map, so slide the map until the details are clear of it.
     function clearOfPanel() {
-      const panel = [...document.querySelectorAll('#pin-panel, #village')].find((node) => node.getClientRects().length);
-      if (!panel) return;
+      const panel = document.querySelector('#pin-panel');
+      if (!panel.getClientRects().length) return;
       const wall = panel.getBoundingClientRect();
       const box = opened.getElement().getBoundingClientRect();
       if (box.right <= wall.left || box.bottom <= wall.top) return;

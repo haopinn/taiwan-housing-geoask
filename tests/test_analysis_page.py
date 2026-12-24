@@ -18,9 +18,9 @@ STATIC = Path(p0b.ASSETS) / "static"
 
 
 @pytest.fixture
-def page(tmp_path):
-    prepared, source, _ = live_world(tmp_path)
-    with TestClient(p0b.create_app(source, prepared), base_url=ORIGIN["Origin"]) as session:
+def page():
+    source, _ = live_world()
+    with TestClient(p0b.create_app(source), base_url=ORIGIN["Origin"]) as session:
         yield session, session.get("/").text
 
 
@@ -95,31 +95,43 @@ def test_scripts_never_inject_markup_and_parse():
 
 
 @pytest.fixture
-def public_page(tmp_path_factory):
-    prepared, source, _ = live_world(tmp_path_factory.mktemp("public"), public=True)
-    with TestClient(p0b.create_app(source, prepared, public_origin="https://demo.example.test"),
+def public_page():
+    source, _ = live_world(public=True)
+    with TestClient(p0b.create_app(source, public_origin="https://demo.example.test"),
                     base_url=ORIGIN["Origin"]) as session:
         yield session.get("/").text
 
 
-def test_the_public_page_explains_cells_and_never_offers_single_deals(page, public_page):
+def layers(html):
+    box = html[html.index('id="map-layers"'):]
+    return re.findall(r'<input type="checkbox" value="([^"]+)"', box[:box.index("</fieldset>")])
+
+
+def test_the_public_map_offers_only_the_deal_count(page, public_page):
     _, private = page
+    assert layers(public_page) == ["density"] and "成交筆數" in public_page
+    assert "近 36 個月" in public_page and "少於 5 筆" in public_page
+    assert layers(private) == ["transactions", "density"]
     for gone in ("p0b-deals.js", "成交點", "看明細", "點一下"):
         assert gone in private and gone not in public_page
-    assert "成交方格" not in private and "cell-key" not in private
-    for text in ("成交方格", "近 36 個月成屋中位數，少於 5 筆的方格不顯示", "歷史描述，非鑑價", "萬元/坪", 'class="cell-key"'):
-        assert text in public_page
-    key = public_page[public_page.index('class="cell-key"'):]
-    key = key[:key.index("</ul>")]
-    assert re.findall(r"</span>([^<]+)</li>", key) == ["&lt;20", "20–&lt;30", "30–&lt;50", "50–&lt;80", "≥80"]
-    assert 'value="transactions"' in public_page and 'value="density"' in public_page     # p0b.js reads both
+
+
+def test_pages_lead_with_the_pin_and_drop_what_was_removed(page, public_page):
+    for html in (page[1], public_page):
+        header = html[html.index("<header"):html.index("</header>")]
+        assert "<h1>房價落釘調查</h1>" in header and re.search(r'<button[^>]*id="pin-toggle"[^>]*>落釘調查</button>', header)
+        for gone in ("村里", "估價誤差", "成交方格", "residual", "village", "cell-key"):
+            assert gone not in html
+    for name in ("p0b.js", "p0b-pin.js", "p0b-deals.js", "p0b.css", "p0a.css"):
+        text = (STATIC / name).read_text(encoding="utf-8")
+        for gone in ("village", "residual", "Residual", "cell-fill", "pin-points", "/api/chat", "/api/scope"):
+            assert gone not in text, (name, gone)
 
 
 def test_the_map_script_draws_cells_only_when_the_server_sends_them():
     script = (STATIC / "p0b.js").read_text(encoding="utf-8")
     assert "'cells' in overview" in script and "overview.points" in script
     assert "clusterProperties" in script and "innerHTML" not in script
-    assert "'#b9aef2', 20, '#9a86ea', 30, '#7a5fe0', 50, '#5b3cc0', 80, '#3a2382'" in script      # the classes of the legend
     if node := shutil.which("node"):
         assert subprocess.run([node, "--check", str(STATIC / "p0b.js")], capture_output=True).returncode == 0
 

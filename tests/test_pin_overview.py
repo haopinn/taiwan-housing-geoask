@@ -28,8 +28,7 @@ def test_overview_counts_every_building_type_within_one_kilometre(live):
     result = live.overview(121.5, 25.0, TODAY)
     # D1 and D6 at 100 m (one site), D7 at 500 m, D2 at 900 m; D3 at 1,001 m and the two without a point are out.
     assert (result["n"], result["sites"], result["latest_trade_date"]) == (4, 3, "2026-10-01")
-    assert sum(f["properties"]["n"] for f in result["points"]["features"]) == 4
-    assert len(result["range"]["features"]) == 1
+    assert "points" not in result and len(result["range"]["features"]) == 1            # the map draws the circle only
     years = {row["year"]: row for row in result["years"]}
     assert [row["year"] for row in result["years"]] == list(range(2017, 2027))
     assert (years[2026]["n"], years[2026]["mean"]) == (3, 86.7)                        # 60, 80 and 120
@@ -50,7 +49,6 @@ def test_overview_draws_presale_as_a_second_history(live, monkeypatch):
     monkeypatch.setattr(LiveAnalysis, "_points", lambda *_: (points(POINTS + near), None))
     result = live.overview(121.5, 25.0, TODAY)
     assert (result["n"], result["sites"], result["latest_trade_date"]) == (4, 3, "2026-10-01")     # unchanged by presale
-    assert sum(f["properties"]["n"] for f in result["points"]["features"]) == 4
     assert result["presale"]["n"] == 2
     assert result["presale"]["latest_trade_date"] == "2024-02-01"
     by_year = {row["year"]: row for row in result["presale"]["years"]}
@@ -103,12 +101,12 @@ def test_resale_band_needs_five_deals_and_leaves_a_tenth_out_on_each_side(prices
     assert sum(price > entry["upper"] + 0.051 for price in prices) <= 0.1 * (len(prices) - 1) + 1
 
 
-def test_overview_endpoint(tmp_path):
-    prepared, source, _ = live_world(tmp_path)
+def test_overview_endpoint():
+    source, _ = live_world()
     body = {"longitude": 121.5, "latitude": 25.0}
 
     def client(pin_overview):
-        app = p0b.create_app(source, prepared, pin_overview=pin_overview)
+        app = p0b.create_app(source, pin_overview=pin_overview)
         return TestClient(app, base_url=ORIGIN["Origin"])
 
     def broken(*_):

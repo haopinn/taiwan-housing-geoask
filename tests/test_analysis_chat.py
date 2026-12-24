@@ -289,16 +289,15 @@ def pi_reply():
     return "".join(json.dumps(event) + "\n" for event in events).encode()
 
 
-def client(tmp_path, conversation):
-    tmp_path.mkdir(exist_ok=True)
-    prepared, source, _ = live_world(tmp_path)
-    return TestClient(p0b.create_app(source, prepared, conversation=conversation), base_url=ORIGIN["Origin"])
+def client(conversation):
+    source, _ = live_world()
+    return TestClient(p0b.create_app(source, conversation=conversation), base_url=ORIGIN["Origin"])
 
 
-def test_question_cannot_become_a_pi_argument_and_coordinates_stay_local(tmp_path, monkeypatch):
+def test_question_cannot_become_a_pi_argument_and_coordinates_stay_local(monkeypatch):
     fake = FakePi(pi_reply())
     monkeypatch.setattr(llm.subprocess, "run", fake)
-    with client(tmp_path, Conversation(interpret_question, run_query, lambda: TODAY)) as session:
+    with client(Conversation(interpret_question, run_query, lambda: TODAY)) as session:
         for question in ("@/etc/hostname", "--help"):
             response = session.post("/api/ask", headers=ORIGIN, json={
                 "question": question, "longitude": LON, "latitude": LAT, "thread_id": None})
@@ -315,7 +314,7 @@ def test_current_query_is_sent_on_follow_up(monkeypatch):
     assert '"months": 24' in fake.args[-1] and '"analysis": "trend"' in fake.args[-1]
 
 
-def test_ask_endpoint_rejects_bad_requests_and_hides_failures(tmp_path):
+def test_ask_endpoint_rejects_bad_requests_and_hides_failures():
     body = {"question": "最近一年房價", "longitude": LON, "latitude": LAT}
 
     def broken(*_):
@@ -323,7 +322,7 @@ def test_ask_endpoint_rejects_bad_requests_and_hides_failures(tmp_path):
 
     chat = Conversation(Interpreter(patch(analysis="summary"), ChatFailure(504, "模型回應逾時。"), patch(analysis="summary")),
                         run_query, lambda: TODAY)
-    with client(tmp_path, chat) as session:
+    with client(chat) as session:
         assert session.post("/api/ask", json=body).status_code == 403
         for bad in ({"question": "   "}, {"question": "x" * 201}, {"longitude": 191}, {"sql": "SELECT 1"},
                     {"thread_id": "x" * 65}):
@@ -331,17 +330,17 @@ def test_ask_endpoint_rejects_bad_requests_and_hides_failures(tmp_path):
         assert session.post("/api/ask", headers=ORIGIN, json=body).json()["status"] == "answered"
         assert session.post("/api/ask", headers=ORIGIN, json=body).status_code == 504
     failing = Conversation(Interpreter(patch(analysis="summary")), broken, lambda: TODAY)
-    with client(tmp_path / "second", failing) as session:
+    with client(failing) as session:
         response = session.post("/api/ask", headers=ORIGIN, json=body)
         assert response.status_code == 503 and "secret" not in response.text
-    with client(tmp_path / "third", None) as session:
+    with client(None) as session:
         assert session.post("/api/ask", headers=ORIGIN, json=body).status_code == 503
 
 
-def test_geocode_coverage_is_private_in_ask_response(tmp_path, caplog):
+def test_geocode_coverage_is_private_in_ask_response(caplog):
     caplog.set_level("INFO", logger="uvicorn.error")
     chat, _ = talk(patch(analysis="summary", months=12))
-    with client(tmp_path, chat) as session:
+    with client(chat) as session:
         response = session.post("/api/ask", headers=ORIGIN, json={
             "longitude": LON, "latitude": LAT, "question": "12 個月成交"})
     assert response.status_code == 200

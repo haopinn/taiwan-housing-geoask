@@ -162,10 +162,10 @@ def test_conflict_never_overwrites_a_saved_query(monkeypatch):
     assert after["query"] == {**first["query"], "months": 36} and after["turn"] == 2
 
 
-def test_local_ask_uses_correct_model_and_disclosure(tmp_path, monkeypatch):
+def test_local_ask_uses_correct_model_and_disclosure(monkeypatch):
     classify = scripted(monkeypatch, analysis="vs_district")
     chat = Conversation(qwen.interpret_local, run_query, lambda: TODAY, model=qwen.MODEL)
-    with client(tmp_path, chat) as browser:
+    with client(chat) as browser:
         page = browser.get("/").text
         assert "本機 Qwen" in page and "OpenAI" not in page
         data = browser.post("/api/ask", headers=ORIGIN, json={

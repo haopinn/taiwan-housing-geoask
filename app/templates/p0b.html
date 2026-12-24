@@ -3,14 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>村里成交探索｜GeoAsk</title>
+  <title>房價落釘調查｜GeoAsk</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/static/maplibre/maplibre-gl.css">
   <link rel="stylesheet" href="/static/p0a.css">
   <link rel="stylesheet" href="/static/p0b.css">
   <link rel="stylesheet" href="/static/p0b-ask.css">
   <script src="/static/maplibre/maplibre-gl.js" defer></script>
-  <script src="/static/p0b-residuals.js" defer></script>
   {%- if not public %}
   <script src="/static/p0b-deals.js" defer></script>
   {%- endif %}
@@ -23,68 +22,25 @@
   <div id="map" role="region" aria-label="臺灣成交地圖" aria-describedby="map-status"></div>
   <div class="map-tools">
     <header class="card">
-      <h1>村里成交探索</h1>
+      <h1>房價落釘調查</h1>
       <p id="map-status" role="status">{% if public %}正在載入成交…{% else %}正在載入成交點…{% endif %}</p>
-      <p id="hint">放大後點選村里</p>
-      <select id="village-picker" aria-label="選擇村里" hidden></select>
+      <p id="hint">按下按鈕，再點地圖，看 1 公里內的歷年成交。</p>
       <button type="button" id="pin-toggle" aria-pressed="false" aria-controls="pin-panel" disabled>落釘調查</button>
     </header>
     <fieldset id="map-layers" class="card" hidden>
       <legend>圖層</legend>
       {%- if public %}
-      <label><input type="checkbox" value="transactions" checked><span class="cell-swatch" aria-hidden="true"></span>成交方格</label>
       <label><input type="checkbox" value="density" aria-describedby="density-key" checked><span class="cluster-key" aria-hidden="true"></span>成交筆數</label>
-      <p id="density-key">圓圈數字是成交筆數。放大看 500 公尺方格：近 36 個月成屋中位數，少於 5 筆的方格不顯示。</p>
-      <div class="cell-key" role="group" aria-label="方格顏色：單價中位數">
-        <p>單價中位數（萬元/坪）</p>
-        <ul>
-          <li><span></span>&lt;20</li><li><span></span>20–&lt;30</li>
-          <li><span></span>30–&lt;50</li><li><span></span>50–&lt;80</li><li><span></span>≥80</li>
-        </ul>
-        <p>歷史描述，非鑑價。</p>
-      </div>
+      <p id="density-key">圓圈數字是近 36 個月的成屋成交筆數，點擊可放大。放大到市區後不顯示，少於 5 筆的地方不計。</p>
       {%- else %}
       <label><input type="checkbox" value="transactions" checked><span class="point-key" aria-hidden="true"></span>成交點</label>
       <label><input type="checkbox" value="density" aria-describedby="density-key" checked><span class="cluster-key" aria-hidden="true"></span>成交密度</label>
       <p id="density-key">圓圈數字是成交筆數，點擊可放大。滑過成交點看摘要，點一下看明細。</p>
       {%- endif %}
-      <label><input type="checkbox" value="backtest-residuals" aria-controls="residual-options">2023 估價誤差</label>
-      <div id="residual-options" hidden>
-        <select id="residual-model" aria-label="估價誤差模型">
-          <option value="extra_trees">Extra Trees（含座標）</option>
-          <option value="kriging">Ridge＋Kriging</option>
-        </select>
-        <p>行政區 MAE（萬元／坪）</p>
-        <ul class="residual-key">
-          <li><span></span>&lt;5</li><li><span></span>5–&lt;10</li>
-          <li><span></span>10–&lt;20</li><li><span></span>≥20</li>
-        </ul>
-        <p id="residual-status" role="status"></p>
-      </div>
     </fieldset>
   </div>
-  <section id="village" class="card" aria-labelledby="village-title" hidden>
-    <div class="village-head">
-      <h2 id="village-title"></h2>
-      <button type="button" id="clear-selection">清除選取</button>
-    </div>
-    <table>
-      <caption>已定位成交的年度成交摘要</caption>
-      <thead><tr><th scope="col">年度</th><th scope="col">n</th><th scope="col">中位數（萬元/坪）</th></tr></thead>
-      <tbody id="annual-body"></tbody>
-    </table>
-    <section class="question-panel">
-      <h2>問這個村里</h2>
-      <div id="questions">
-      {% for id, question in questions.items() %}
-        <button type="button" data-question="{{ id }}">{{ question }}</button>
-      {% endfor %}
-      </div>
-      <p id="answer" role="status"></p>
-    </section>
-  </section>
   <section id="pin-panel" class="card" aria-labelledby="pin-title" hidden>
-    <div class="village-head">
+    <div class="panel-head">
       <h2 id="pin-title">落釘調查</h2>
       <button type="button" id="pin-clear">清除</button>
     </div>

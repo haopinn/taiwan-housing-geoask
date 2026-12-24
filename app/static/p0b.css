@@ -1,31 +1,5 @@
 #hint { font-weight: 700; }
-#residual-options { margin-block-start: .25rem; }
-#residual-model { max-inline-size: 100%; font: inherit; font-size: .85rem; }
-.residual-key { display: flex; flex-wrap: wrap; gap: .15rem .45rem; margin: .2rem 0; padding: 0; list-style: none; font-size: .72rem; }
-.residual-key li { display: flex; align-items: center; gap: .18rem; }
-.residual-key span { inline-size: .62rem; block-size: .62rem; border: 1px solid #31565255; }
-.residual-key li:nth-child(1) span { background: #d7efea; }
-.residual-key li:nth-child(2) span { background: #93cbbf; }
-.residual-key li:nth-child(3) span { background: #4d9c8d; }
-.residual-key li:nth-child(4) span { background: #14594e; }
-#residual-status { font-size: .78rem; }
-.cell-key { font-size: .72rem; }
-.cell-key p { margin: .2rem 0; }
-.cell-key ul { display: flex; flex-wrap: wrap; gap: .15rem .45rem; margin: .2rem 0; padding: 0; list-style: none; }
-.cell-key[hidden] { display: none; }
-.cell-key li { display: flex; align-items: center; gap: .18rem; }
-.cell-key span { inline-size: .62rem; block-size: .62rem; border: 1px solid #31565255; opacity: .6; /* as cell-fill in p0b.js */ }
-.cell-key li:nth-child(1) span { background: #b9aef2; }
-.cell-key li:nth-child(2) span { background: #9a86ea; }
-.cell-key li:nth-child(3) span { background: #7a5fe0; }
-.cell-key li:nth-child(4) span { background: #5b3cc0; }
-.cell-key li:nth-child(5) span { background: #3a2382; }
-.cell-swatch { display: inline-block; inline-size: .62rem; block-size: .62rem; margin-inline-end: .25rem; border: 1px solid #31565255; background: #7a5fe0; }
-.cell-popup p { margin: .15rem 0 0; }
-.residual-popup p { margin: .2rem 0; }
-.residual-popup table { white-space: nowrap; }
-#village-picker { margin-block-start: .4rem; max-inline-size: 100%; font: inherit; }
-#village, #pin-panel {
+#pin-panel {
   position: absolute;
   z-index: 1;
   inset-block-start: .75rem;
@@ -35,11 +9,10 @@
   overflow: auto;
   overscroll-behavior: contain;
 }
-#village[hidden], #pin-panel[hidden] { display: none; }
-body.pin-on #village { display: none; }
-#pin-toggle, #pin-clear { padding: .3rem .55rem; border: 1px solid #285d4f; border-radius: .35rem; background: #fff; color: #19382e; font: inherit; font-size: .8rem; cursor: pointer; }
-#pin-toggle { margin-block-start: .4rem; }
-#pin-toggle[aria-pressed="true"] { background: #285d4f; color: #fff; }
+#pin-panel[hidden] { display: none; }
+#pin-clear { flex: none; padding: .3rem .55rem; border: 1px solid #285d4f; border-radius: .35rem; background: #fff; color: #19382e; font: inherit; font-size: .8rem; cursor: pointer; }
+#pin-toggle { inline-size: 100%; min-block-size: 2.75rem; margin-block-start: .55rem; border: 0; border-radius: .45rem; background: #b8571f; color: #fff; font: inherit; font-size: 1.1rem; font-weight: 700; cursor: pointer; }
+#pin-toggle[aria-pressed="true"] { background: #285d4f; }
 #pin-toggle:disabled { opacity: .55; cursor: default; }
 #pin-status { margin: .3rem 0 0; font-size: .85rem; }
 #pin-status:empty { margin: 0; }
@@ -59,13 +32,12 @@ body.pin-on #village { display: none; }
 .deal-popup dl { display: grid; grid-template-columns: max-content 1fr; gap: .15rem .6rem; margin: .1rem 0 .5rem; }
 .deal-popup dt { color: #465853; }
 .deal-popup dd { margin: 0; overflow-wrap: anywhere; }
-.village-head { display: flex; align-items: start; justify-content: space-between; gap: .5rem; }
-.village-head h2 { margin: 0; font-size: 1.05rem; overflow-wrap: anywhere; }
-#clear-selection { flex: none; padding: .3rem .55rem; border: 1px solid #285d4f; border-radius: .35rem; background: #fff; color: #19382e; font: inherit; font-size: .8rem; cursor: pointer; }
-button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid #b8571f; outline-offset: 2px; }
+.panel-head { display: flex; align-items: start; justify-content: space-between; gap: .5rem; }
+.panel-head h2 { margin: 0; font-size: 1.05rem; overflow-wrap: anywhere; }
+button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid #b8571f; outline-offset: 2px; }
 
 @media (max-width: 48rem) {
-  #village, #pin-panel {
+  #pin-panel {
     inset-block: auto 1.75rem;
     inset-inline: .75rem;
     inline-size: auto;

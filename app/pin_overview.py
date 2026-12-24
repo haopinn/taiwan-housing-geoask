@@ -10,8 +10,6 @@ from pyproj import Transformer
 
 RADIUS_M = 1000.0
 HISTORY_START = date(2017, 1, 1)
-CELL_M = 100.0
-PUBLIC_CELL_M = 500.0
 PUBLIC_MIN_N = 5  # north-star principle 8: the public site gives no statistic from fewer deals
 MIN_BAND_N = 5  # the same floor for the price band
 RING_POINTS = 64
@@ -49,22 +47,6 @@ def _years(start: date, today: date, rows: list[dict], band: bool, public: bool)
     return years
 
 
-def _points(rows: list[dict], public: bool) -> dict:
-    size = PUBLIC_CELL_M if public else CELL_M
-    cells: dict[tuple[int, int], int] = {}
-    for row in rows:
-        key = (math.floor(row["x"] / size), math.floor(row["y"] / size))
-        cells[key] = cells.get(key, 0) + 1
-    features = []
-    for (i, j), n in sorted(cells.items()):
-        if public and n < PUBLIC_MIN_N:
-            continue
-        lon, lat = TO_4326.transform((i + 0.5) * size, (j + 0.5) * size)
-        features.append({"type": "Feature", "geometry": {"type": "Point", "coordinates": [lon, lat]},
-                         "properties": {"n": n}})
-    return {"type": "FeatureCollection", "features": features}
-
-
 def _range(x0: float, y0: float) -> dict:
     ring = []
     for k in range(RING_POINTS):
@@ -84,11 +66,11 @@ def overview(rows: list[dict], x0: float, y0: float, today: date, presale: list[
     """History around a pin without an estimate. Rows: trade_date, price_wan_ping, x, y, location_group.
     Yearly arithmetic means since 2017; resale carries a P10–P90 price band, presale does not.
     `presale` has the same shape and is reported apart, so the counts above stay existing homes only.
-    `public` keeps every count but withholds values from fewer than 5 deals and uses 500 m cells."""
+    `public` keeps every count but withholds values from fewer than 5 deals."""
     start = HISTORY_START
     return {"n": len(rows), "sites": len({row["location_group"] for row in rows}),
             "latest_trade_date": _latest(rows, public),
-            "points": _points(rows, public), "range": _range(x0, y0),
+            "range": _range(x0, y0),
             "years": _years(start, today, rows, band=True, public=public),
             "presale": {"n": len(presale),
                         "latest_trade_date": _latest(presale, public),

@@ -15,15 +15,11 @@ import polars as pl
 
 ROOT = Path(__file__).resolve().parents[1]
 BOUNDARY = ROOT / "data/reference/nlsc/village_boundaries/1150817-39a62d1208a8/villages-epsg3826.parquet"
-DISPLAY_TOLERANCE_M = 20.0
-COORD_GRID = 1e-6
 EXCLUDED_COUNTIES = ("金門縣", "澎湖縣", "連江縣")
 EXCLUDED_TOWNS = (("臺東縣", "蘭嶼鄉"), ("臺東縣", "綠島鄉"), ("屏東縣", "琉球鄉"))
 # 龜山島 shares 頭城鎮龜山里 with a mainland piece, so cut it by lon/lat box, not by village.
 GUISHAN_ISLAND_BBOX = (121.90, 24.80, 122.00, 24.88)
-VILLAGE_SCHEMA = {"village_code": pl.String, "county": pl.String, "town": pl.String, "name": pl.String,
-                  "geojson": pl.String, "min_lon": pl.Float64, "min_lat": pl.Float64,
-                  "max_lon": pl.Float64, "max_lat": pl.Float64}
+VILLAGE_SCHEMA = {"village_code": pl.String, "county": pl.String, "town": pl.String, "name": pl.String}
 STATUSES = ("assigned", "no_hit", "multiple", "unnamed")
 
 
@@ -85,7 +81,7 @@ def _covers(tree, points):
 
 
 def load_villages(path: Path) -> tuple[list[dict], list, object]:
-    """Return named villages (metric + WGS84 display polygons), unnamed polygons and the layer CRS."""
+    """Return named villages (metric polygons), unnamed polygons and the layer CRS."""
     import geopandas as gpd
     import shapely
 
@@ -128,22 +124,8 @@ def load_villages(path: Path) -> tuple[list[dict], list, object]:
         metric = shapely.union_all(entry["geoms"])
         if not metric.is_valid:
             metric = shapely.make_valid(metric)
-        display = shapely.simplify(metric, DISPLAY_TOLERANCE_M, preserve_topology=True)
         villages.append({"code": code, "county": entry["county"], "town": entry["town"], "name": entry["name"],
-                         "metric": metric, "display_metric": display})
-    if not villages:
-        return villages, unnamed, crs
-
-    wgs = gpd.GeoSeries([v["display_metric"] for v in villages], crs=crs).to_crs(4326)
-    for village, geom in zip(villages, wgs):
-        geom = shapely.set_precision(geom, COORD_GRID)
-        if not geom.is_valid:
-            geom = shapely.make_valid(geom)
-        if geom.geom_type == "GeometryCollection":
-            geom = shapely.union_all([p for p in geom.geoms if p.geom_type in ("Polygon", "MultiPolygon")])
-        if geom.is_empty or geom.geom_type not in ("Polygon", "MultiPolygon") or not geom.is_valid:
-            raise BuildError("Could not build a valid display polygon")
-        village["display"] = geom
+                         "metric": metric})
     return villages, unnamed, crs
 
 
@@ -207,18 +189,8 @@ def assign(longitude, latitude, villages: list[dict], unnamed: list, crs) -> tup
 
 
 def _village_table(villages: list[dict]) -> pl.DataFrame:
-    from shapely.geometry import mapping
-
-    records = []
-    for v in villages:
-        geom = v["display"]
-        min_lon, min_lat, max_lon, max_lat = geom.bounds
-        records.append({
-            "village_code": v["code"], "county": v["county"], "town": v["town"], "name": v["name"],
-            "geojson": json.dumps(mapping(geom), ensure_ascii=False, separators=(",", ":")),
-            "min_lon": min_lon, "min_lat": min_lat, "max_lon": max_lon, "max_lat": max_lat,
-        })
-    return pl.DataFrame(records, schema=VILLAGE_SCHEMA)
+    return pl.DataFrame([{"village_code": v["code"], "county": v["county"], "town": v["town"], "name": v["name"]}
+                         for v in villages], schema=VILLAGE_SCHEMA)
 
 
 @dataclass(frozen=True)
