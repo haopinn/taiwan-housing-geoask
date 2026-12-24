@@ -211,10 +211,11 @@ WHOLE_DISTRICT = re.compile(r"整個(?:行政)?區|全區")
 # Everything a question about the pin's own prices is made of. A place name, a stock or a future word leaves something over.
 HERE_WORDS = re.compile(
     rf"這附近|附近|這裡|這邊|這一帶|圖釘|周圍|周邊|目前|現在|最近|過去|以來|之內|以內|整個(?:行政)?區|全區|(?:所在|本|這個)行政區|本區"
-    rf"|房價|房子|單價|總價|價格|行情|成交量|成交價?|均價|中位數|平均|漲跌|漲幅|漲價|漲|下跌|跌|變化|變動|走勢|趨勢|貴|便宜|差"
-    rf"|比較|比起來|相比|多少|幾成|如何|怎麼樣|怎樣|有沒有|是不是|還是|{NUMBER}年半?|{NUMBER}個?月"
-    r"|[這近來有是和跟與比大很嗎呢的了吧，、。？！,?!]")
+    rf"|房價|房子|單價|總價|價格|行情|成交量|成交價?|均價|中位數|平均|漲跌|漲幅|漲價|漲|下跌|跌|變化|變動|走勢|趨勢|貴(?!和)|便宜|差"
+    rf"|比較|比起來|相比|多少|幾成|如何|怎麼樣|怎樣|有沒有|是不是|還是|很大|多大|大嗎|大不大|(?!百年){NUMBER}年半?|{NUMBER}個?月"
+    r"|[這近來有是和跟與比很嗎呢的了吧，、。？！,?!]")
 CHANGE = re.compile(r"漲|跌|變化|變動|走勢|趨勢")
+PAST = re.compile(rf"(?:過去|這|(?<!附)近)的?{NUMBER}(?:年|個?月)|以來")  # 「三年之內漲多少」 alone may mean the next three
 
 
 def about_here(text: str) -> bool:
@@ -269,8 +270,9 @@ def ground(text: str, patch: Patch, query: dict | None) -> Patch:
     district = names_district(text)
     if re.search(r"未來|明年|後年|預測|再過" + NUMBER + "年", text):
         return Patch(intent="unsupported", reason="forecast", **dict.fromkeys(DEFAULT_QUERY))
-    if patch.reason in ("rent_trend", "forecast") and CHANGE.search(text) and about_here(text) and (past := period(text, None)):
-        # The refusal contradicts the question, which names neither rent nor the future: it asks how prices moved.
+    if (patch.reason in ("rent_trend", "forecast") and CHANGE.search(text) and PAST.search(text) and about_here(text)
+            and (past := period(text, None))):
+        # The refusal contradicts the question, which names a past period and no rent: it asks how prices moved.
         return Patch(**dict.fromkeys(Patch.model_fields) | {"intent": "query", "analysis": "trend", "months": past})
     if patch.intent == "unsupported" or patch.reason:
         return Patch(intent="unsupported", reason=patch.reason or "out_of_scope", **dict.fromkeys(DEFAULT_QUERY))

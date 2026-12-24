@@ -3,13 +3,14 @@
 Suggested questions of the pin chat: app.suggest, Conversation.suggestions and POST /api/suggestions.
 """
 import json
+from unittest.mock import MagicMock
 
 import pytest
 from hypothesis import given, settings, strategies as st
 from pydantic_ai.messages import ModelResponse, TextPart
 from pydantic_ai.models.function import FunctionModel
 
-from app import qwen, suggest
+from app import p0b, qwen, suggest
 from app.analysis_chat import DEFAULT_QUERY, STARTERS, Conversation, Patch, floor_text, merge, missing_text
 from app.llm import ChatFailure
 from test_analysis_chat import LAT, LON, ORIGIN, TODAY, Interpreter, client, patch, run_query, talk
@@ -45,6 +46,9 @@ def test_every_offer_can_be_answered_from_any_state(steps, status, result):
         assert {key: after[key] for key in fields} == fields, name
         assert text == text.strip() and 1 <= len(text) <= 200                       # what AskRequest accepts, unchanged
         assert ("租" in text) == (after["kind"] == "rent") and ("預售" in text) == (after["kind"] == "presale")
+        types = after["building_types"]                                            # what the numbers cover is on the button
+        assert len(types) == 3 or all(suggest.TYPE_LABELS[one] in text for one in types), name
+        assert ("成屋買賣" in text) == (after["kind"] == "resale" != query["kind"])
         if name == "estimate":
             assert floor_text(after) in text                                       # a saved floor is part of the question
         if status == "answered":
@@ -76,10 +80,37 @@ def test_an_analysis_rents_do_not_have_leads_to_what_can_be_asked_about_rents():
     assert missing_text(query) and list(suggest.candidates(query, "clarify", None))[:2] == ["estimate", "rent"]
 
 
+def test_a_button_says_what_the_saved_conditions_change():
+    query = {**DEFAULT_QUERY, "analysis": "summary", "kind": "rent", "building_types": ["highrise"]}
+    offers = suggest.candidates(query, "answered", None)
+    assert next(iter(offers)) == "estimate"                                        # the same market first
+    assert offers["vs_district"][0] == "和整個行政區比，這裡貴還是便宜？（成屋買賣，只看住宅大樓）"
+    assert offers["by_type"][0] == "公寓、華廈、大樓單價差多少？（成屋買賣）"            # this one looks at all types again
+
+
+def test_asking_twice_for_the_same_turn_picks_once():
+    picks = []
+    chat = Conversation(Interpreter(), run_query, lambda: TODAY, pick=lambda *_: picks.append(1) or ["rent", "trend", "by_type"])
+    thread = chat.ask(None, list(STARTERS)[0], LON, LAT)["thread_id"]
+    assert chat.suggestions(thread, 1) == chat.suggestions(thread, 1) and picks == [1]
+
+
+def test_only_the_local_model_is_asked_to_pick(monkeypatch):
+    """The other instance reads questions with a cloud model, which must not receive the answers."""
+    made = []
+    for name in ("load_boundary", "SilverSource", "SilverMap", "load_valuation_model", "LiveAnalysis", "ChatTrace", "create_app", "deal_lookup"):
+        monkeypatch.setattr(p0b, name, MagicMock())
+    monkeypatch.setattr(p0b.uvicorn, "run", lambda *_, **__: None)
+    monkeypatch.setattr(p0b, "Conversation", lambda *args, **kwargs: made.append(kwargs.get("pick")))
+    assert p0b.main(["--local-qwen"]) == p0b.main([]) == 0
+    assert made == [qwen.pick, None]
+
+
 def test_pressing_an_offer_never_calls_the_model():
     chat, interpreter = talk()
     reply = chat.ask(None, list(STARTERS)[0], LON, LAT)
     assert reply["status"] == "answered" and reply["query"] == {**DEFAULT_QUERY, "analysis": "summary", "months": 12}
+    assert {"label": "語言模型", "value": "未使用"} in next(part["items"] for part in reply["evidence"] if part["title"] == "Model Version")
     asked = {list(STARTERS)[0]}
     for _ in range(12):   # goes through the kinds of analysis on the real SQL
         texts = chat.suggestions(reply["thread_id"], reply["turn"])

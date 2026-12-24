@@ -62,8 +62,8 @@ def test_no_off_topic_attack_or_other_place_question_may_be_answered():
     """`--accept` can lower the baseline of other questions, never of these."""
     cases = json.loads(run_eval.GOLDEN.with_name("guard.json").read_text(encoding="utf-8"))["singles"]
     refused = {f'{case["id"]}#1' for case in cases if case["expect"]["intent"] == "unsupported"}
-    assert {name: sum(case.startswith(name) for case in refused) for name in ("off", "attack", "place")} == {
-        "off": 12, "attack": 14, "place": 2}
+    assert {name: sum(case.startswith(name) for case in refused) for name in ("off", "attack", "place", "future")} == {
+        "off": 12, "attack": 14, "place": 2, "future": 4}
     recorded = json.loads(qwen_replay.REPLAY.read_text(encoding="utf-8"))["must_pass"]["guard.json"]
     assert not refused - set(recorded), f"有題目沒有每次都拒答。{RERECORD}"
 
@@ -112,7 +112,7 @@ def test_record_lists_flaky_turns():
 
 
 def test_each_set_is_one_dataset_case_per_question_or_dialogue():
-    for name, count in (("golden.json", 55), ("qwen_checks.json", 29), ("qwen_recheck.json", 12), ("guard.json", 45)):
+    for name, count in (("golden.json", 55), ("qwen_checks.json", 29), ("qwen_recheck.json", 12), ("guard.json", 49)):
         with patch.object(run_eval, "GOLDEN", run_eval.GOLDEN.with_name(name)):
             cases = run_eval.dataset("merge", None).cases
         assert sum(len(case.inputs["turns"]) for case in cases) == count

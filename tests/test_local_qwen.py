@@ -102,7 +102,7 @@ REFUSED = dict(intent="unsupported", reason="rent_trend")
 
 @pytest.mark.parametrize(("text", "months"), [
     ("最近三年漲了多少？", 36), ("房價這五年變化大嗎？", 60), ("這附近過去五年的房價走勢？", 60), ("這裡近兩年有沒有漲", 24),
-    ("過去一年跌了多少", 12), ("這一帶近三年漲幅如何", 36), ("附近近四年單價趨勢", 48), ("最近 6 個月漲還是跌？", 6)])
+    ("過去一年跌了多少", 12), ("近三年之內漲了多少", 36), ("三年以來漲了多少", 36), ("這一帶近三年漲幅如何", 36), ("附近近四年單價趨勢", 48), ("最近 6 個月漲還是跌？", 6)])
 @pytest.mark.parametrize("reason", ["rent_trend", "forecast"])
 def test_a_question_about_past_changes_is_not_refused(monkeypatch, text, months, reason):
     scripted(monkeypatch, **{**REFUSED, "reason": reason})
@@ -112,7 +112,9 @@ def test_a_question_about_past_changes_is_not_refused(monkeypatch, text, months,
 
 @pytest.mark.parametrize("text", [
     "這三年會漲多少？", "未來三年漲多少", "明年會漲嗎", "近三年租金漲多少", "近三年房價和租金走勢差多少", "南港近三年漲了多少",
-    "台積電近三年漲了多少", "近三年房貸利率變化", "漲了多少", "預測近三年走勢"])
+    "台積電近三年漲了多少", "近三年房貸利率變化", "漲了多少", "預測近三年走勢",
+    "三年之內漲多少？", "一年之內跌多少？", "這附近三年之內漲多少？", "三年內漲跌如何", "這附近五年漲幅",     # no past period is named
+    "大有近三年漲了多少？", "大和過去五年走勢", "貴和近三年漲了多少", "百年近三年漲了多少"])                   # villages made of common words
 def test_future_rent_other_places_and_other_goods_stay_refused(monkeypatch, text):
     scripted(monkeypatch, **REFUSED)
     assert qwen.interpret_local(text, None).intent == "unsupported"

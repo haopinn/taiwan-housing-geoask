@@ -36,6 +36,14 @@ def estimate(query: dict) -> Offer | None:
     return "、".join(parts) + f"合理{'月租' if kind == 'rent' else '價'}多少？", fields
 
 
+def _named(query: dict, text: str, fields: dict) -> Offer:
+    """Say on the button what the saved conditions would otherwise change without a word."""
+    notes = ["成屋買賣"] if fields["kind"] == "resale" != query["kind"] else []
+    if "building_types" not in fields and len(query["building_types"]) < len(TYPE_ORDER):
+        notes.append("只看" + "、".join(TYPE_LABELS[name] for name in query["building_types"]))
+    return text + (f"（{'，'.join(notes)}）" if notes else ""), fields
+
+
 def candidates(query: dict, status: str | None, result: dict | None) -> dict[str, Offer]:
     """Offers by name, the most useful first. Every one can run as it is: its market is set and nothing is missing."""
     nearby = result["scopes"]["nearby"] if result and query["kind"] == "resale" else None
@@ -55,15 +63,13 @@ def candidates(query: dict, status: str | None, result: dict | None) -> dict[str
         amount = max(1, round(nearby["total_median"] / 100)) * 100
         found["budget"] = (f"{amount:,} 萬元以內的成交占多少？", {"analysis": "budget", "budget_wan": float(amount)})
     thin = nearby is not None and nearby["n"] < MIN_SAMPLE_N
-    offers = {name: (offer[0], {"kind": "resale", **offer[1]}) for name, offer in found.items()
+    offers = {name: _named(query, offer[0], {"kind": "resale", **offer[1]}) for name, offer in found.items()
               if offer is not None and not (thin and name in NEEDS_NEARBY)}
 
     def current(name: str) -> bool:
         fields = offers[name][1]
         return (fields["kind"], fields["analysis"]) == (query["kind"], query["analysis"])
 
-    if status == "answered":
-        return {name: offer for name, offer in offers.items() if not current(name)}
-    if status == "clarify":  # first the question that is missing something, then others about the same market
-        return {name: offers[name] for name in sorted(offers, key=lambda name: (not current(name), offers[name][1]["kind"] != query["kind"]))}
-    return offers
+    # First the question that is missing something, then the others about the same market.
+    order = sorted(offers, key=lambda name: (status == "clarify" and not current(name), offers[name][1]["kind"] != query["kind"]))
+    return {name: offers[name] for name in order if status != "answered" or not current(name)}

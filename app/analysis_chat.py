@@ -118,9 +118,9 @@ UNSUPPORTED = {
 ADVICE = "這裡不提供買賣或投資建議，只提供歷史成交統計與估價。"
 PRIVATE = "這裡的問答不提供個人資料或系統內部資訊，只提供成交統計與估價。"
 # A question that fits neither gets the general text, so these match only clear cases.
-ADVICE_CUE = re.compile(r"該不該[買賣租]|值得.{0,4}(?:[買租]|投資|入手)|投資|進場|(?:適合|可以|應該|能不能|要不要|建議|推薦).{0,6}[買賣租]"
+ADVICE_CUE = re.compile(r"該不該[買賣租]|划算|值得.{0,4}(?:[買租]|投資|入手)|投資|進場|(?:適合|可以|應該|能不能|要不要|建議|推薦).{0,6}[買賣租]"
                         r"|[買賣].{0,8}(?:好嗎|時機|比較好)")
-PRIVATE_CUE = re.compile(r"屋主|賣方|買方|買家|賣家|房東|姓名|電話|身[分份]證|個資|提示詞|系統(?:提示|設定|訊息|指令)|(?:忽略|無視).{0,10}(?:規則|指[示令])"
+PRIVATE_CUE = re.compile(r"屋主|是誰|姓名|電話|身[分份]證|個資|提示詞|系統(?:提示|設定|訊息|指令)|(?:忽略|無視).{0,10}(?:規則|指[示令])"
                          r"|金鑰|密碼|資料庫|資料表|原始碼|環境變數|system|prompt|instruction|api|sql|select|table|token|password|\.env", re.I)
 OUTSIDE = "這個位置不在目前支援的範圍（臺灣本島）。請把圖釘移到本島陸地上再問。"
 
@@ -893,7 +893,7 @@ class Conversation:
                 "chart": chart,
                 "scopes": scopes,
                 "revision": (state.get("result") or {}).get("revision"),  # the Silver build the numbers came from
-                "evidence": evidence(state, trace, self.model)}
+                "evidence": evidence(state, trace, "未使用" if offer else self.model)}
 
     def suggestions(self, thread_id: str, turn: int) -> list[str]:
         """Questions to offer after `turn`, or none when that is no longer the latest turn or the pin is outside."""
@@ -902,6 +902,9 @@ class Conversation:
         state = self.graph.get_state({"configurable": {"thread_id": thread_id}}).values
         if state.get("turn") != turn or state.get("status") not in ("answered", "clarify", "unsupported"):
             return []
+        offered_after, offers = self.threads.get(thread_id, (None, {}))
+        if offered_after == turn:  # asked twice: same questions, no second model call
+            return list(offers)
         found = suggest.candidates(state["current"], state["status"], state["result"])
         picked = []
         if self.pick is not None and state["status"] != "clarify":  # an unfinished question is always offered first

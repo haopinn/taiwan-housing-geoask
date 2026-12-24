@@ -255,7 +255,6 @@ def test_the_page_renders_the_starters_and_hides_them_without_a_pin(page):
     assert 'role="group"' in html and 'aria-labelledby="ask-suggestions-label"' in html
     style = (STATIC / "p0b-ask.css").read_text(encoding="utf-8")
     assert '#pin-panel:not([data-pin="placed"]) #ask-suggestions' in style and "min-block-size: 44px" in style
-    assert "dataset.pin" in (STATIC / "p0b-pin.js").read_text(encoding="utf-8")
 
 
 def drawn(chart):
@@ -311,3 +310,23 @@ def test_grouped_scatter_points_say_how_many_deals_they_stand_for():
     assert any("6 筆成交的中位數" in t for t in texts(nodes, "title")) and "n" in texts(nodes, "th")
     nodes = drawn({**age, "points": [[10, 50], [20, 40]]})
     assert "n" not in texts(nodes, "th") and not any("中位數" in t for t in texts(nodes, "title"))
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_the_panel_is_marked_as_placed_only_for_a_pin_on_the_main_island():
+    script = (STATIC / "p0b-pin.js").read_text(encoding="utf-8")
+    load = script[script.index("async function loadOverview"):script.index("function placeMarker")]
+    program = """
+let pinRequest = null; const pinLngLat = { lng: 0, lat: 0 };
+const [pinOverview, pinSummary, pinPanel] = [{}, {}, { dataset: {} }];
+const showOverview = () => {}, summaryText = () => '';
+const fetch = async () => ({ ok: true, json: async () => ({ status }) });
+let status;
+""" + load + """
+(async () => {
+  const seen = [];
+  for (status of ['ok', 'outside', 'ok']) { await loadOverview(); seen.push(pinPanel.dataset.pin); }
+  console.log(JSON.stringify(seen));
+})();"""
+    done = subprocess.run(["node", "-e", program], capture_output=True, text=True, timeout=30)
+    assert json.loads(done.stdout) == ["placed", "outside", "placed"], done.stderr
