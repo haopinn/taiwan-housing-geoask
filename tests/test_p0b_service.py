@@ -75,12 +75,6 @@ def assistant(text):
             "content": [{"type": "text", "text": text}], "usage": {"input": 1, "output": 1}}
 
 
-def pi_stdout(intent):
-    events = [{"type": "agent_start"}, {"type": "agent_end", "messages": [assistant(json.dumps({"intent": intent}))]},
-              {"type": "agent_settled", "aborted": False}]
-    return "".join(json.dumps(event, ensure_ascii=False) + "\n" for event in events).encode()
-
-
 class FakePi:
     def __init__(self, stdout):
         self.stdout = stdout

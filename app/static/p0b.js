@@ -1,5 +1,5 @@
 const EMPTY = { type: 'FeatureCollection', features: [] };
-const CIRCLE_MAX_ZOOM = 12; // the public circles sit on a 500 m grid, so they go before the grid shows
+const CIRCLE_MAX_ZOOM = 13; // from here every 500 m cell would be a circle of its own and the grid would show
 const TAIWAN = [[119.2, 21.8], [122.1, 25.4]];
 const mapNode = document.querySelector('#map');
 const statusNode = document.querySelector('#map-status');
@@ -27,7 +27,7 @@ function applyOverview(overview) {
   const count = overview.count.toLocaleString('zh-Hant-TW');
   if ('cells' in overview) {
     latestCells = overview.cells;
-    statusNode.textContent = overview.count ? `近 36 個月 ${count} 筆成屋成交` : '目前沒有可顯示的成交筆數。';
+    statusNode.textContent = overview.count ? `近 36 個月已定位成屋 ${count} 筆` : '目前沒有可顯示的成交筆數。';
   } else {
     latestPoints = overview.points;
     statusNode.textContent = overview.count ? `${count} 筆已定位成交` : '目前沒有已定位的成交點。';

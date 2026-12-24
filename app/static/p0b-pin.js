@@ -256,7 +256,6 @@ function setPinOn(on) {
   pinOn = on;
   toggleButton.setAttribute('aria-pressed', String(on));
   pinPanel.hidden = !on;
-  document.body.classList.toggle('pin-on', on);
   pinMap?.getCanvas().style.setProperty('cursor', on ? 'crosshair' : '');
   if (!on || !pinLngLat) removeMarker();
 }
