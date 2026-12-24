@@ -168,12 +168,13 @@ def test_a_question_that_is_not_split_keeps_its_own_words(monkeypatch, parts, as
 
 
 def test_the_question_set_is_complete():
-    counts = {name: len(run.questions(name)) for name in ("dev", "holdout", "single", "guard", "mixed")}
-    assert counts == {"dev": 20, "holdout": 20, "single": 10, "guard": 32, "mixed": 12}
-    for name in ("dev", "holdout", "single", "mixed"):
+    counts = {name: len(run.questions(name)) for name in ("dev", "holdout", "fresh", "single", "guard", "mixed")}
+    assert counts == {"dev": 20, "holdout": 20, "fresh": 20, "single": 10, "guard": 32, "mixed": 12}
+    for name in ("dev", "holdout", "fresh", "single", "mixed"):
         for question in run.questions(name):
             assert question["parts"] and all(part["any"] for part in question["parts"]), question["id"]
-    assert not {q["question"] for q in run.questions("dev")} & {q["question"] for q in run.questions("holdout")}
+    every = [q["question"] for name in counts for q in run.questions(name)]
+    assert len(every) == len(set(every))
 
 
 def test_an_interrupted_run_continues_where_it_stopped(tmp_path, monkeypatch):
