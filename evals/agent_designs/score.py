@@ -2,7 +2,7 @@
 
 The first check compares the queries that ran with the expected ones. The second reads the numbers of a model-written
 answer: each must stand in a query result with the same unit, scope, building type and period. The app's own sentences
-(designs `current` and `split`) are correct by construction, so only `tools` needs the second check.
+(designs `current` and `split`) state their numbers correctly, but can answer a price per ping with a total price.
 CLI: python -m evals.agent_designs.score [--set holdout] [--show]
 """
 from __future__ import annotations
@@ -24,6 +24,7 @@ UNITS = (("per_ping_rent", r"元\s*[/／每]\s*坪\s*[/／每]\s*月"), ("per_pi
 FIGURE = re.compile(rf"(?P<low>{NUMBER})(?:\s*(?:–|-|－|~|～|至|到)\s*(?P<high>{NUMBER}))?\s*(?:{'|'.join(f'(?P<{name}>{unit})' for name, unit in UNITS)})")
 NEARBY = re.compile(r"附近|圖釘|這裡|公里內|公尺內|周邊|周圍")
 DISTRICT = re.compile(r"行政區|全區|[\u4e00-\u9fff]{1,3}區(?!間|別|域|隔)")
+NAMED = re.compile(r"(?!行政|整個|這個|所在|.[全本])[\u4e00-\u9fff]{2}區(?!間|別|域|隔)")  # 「西屯區」, not 「行政區」 or 「整個區」
 MONTHS = re.compile(r"(?:近|最近|過去)\s*(\d+|半|[一二兩三四五])\s*(個月|年)")
 DIGITS = {"半": 0.5, "一": 1, "二": 2, "兩": 2, "三": 3, "四": 4, "五": 5}
 
@@ -66,15 +67,20 @@ def known(step: dict) -> list[dict]:
     # 「從 2023-Q4 的 35.1 到 2026-Q3 的 27.9 萬元/坪」, 「95% 區間 102.6–184.6」 and 「前 12 個月 86.5」 carry no unit; the unit before them applies.
     text = re.sub(rf"(萬元/坪|元/坪/月)([^。；]*?區間 |（[^）]*?|，前 12 個月 )({NUMBER})(–{NUMBER})?(?![\d.,]*\s*(?:萬|元|筆|%))", r"\1\2\3\4 \1", step["answer"])
     text = re.sub(rf"(從 \d{{4}}-Q\d 的 {NUMBER}) 到", r"\1 萬元/坪 到", text)
-    return figures(text, types=query["building_types"], months=query["months"])
+    # new_build always compares the last two years, whatever period the query carries
+    return figures(text, types=query["building_types"], months=None if query["analysis"] == "new_build" else query["months"])
 
 
 def problems(answer: str, question: str, steps: list[dict]) -> list[dict]:
     """Numbers that do not stand in any result (`made_up`), or stand there with another meaning (`meaning`)."""
     facts = [fact for step in steps if step["status"] == "answered" for fact in known(step)]
     asked = {float(value.replace(",", "")) for value in re.findall(NUMBER, question)}
+    shown = "".join(step["answer"] for step in steps)
     bad = []
     for figure in figures(answer):
+        if any(name not in shown for name in NAMED.findall(figure["text"])):  # a figure given to a district no query covered
+            bad.append({"kind": "meaning", "why": "place", **figure})
+            continue
         same = [fact for fact in facts if equal(figure["value"], fact["value"])]
         if not same:
             if figure["value"] not in asked and not (figure["unit"] == "percent" and figure["value"] == 95):
@@ -92,6 +98,13 @@ def problems(answer: str, question: str, steps: list[dict]) -> list[dict]:
                 bad.append({"kind": "meaning", "why": why, **figure})
                 break
     return bad
+
+
+def wrong_price(steps: list[dict]) -> list[dict]:
+    """Questions about the price per ping that the app answered with total prices."""
+    return [{"kind": "meaning", "why": "unit", "value": None, "unit": "total", "text": step["question"]} for step in steps
+            if step["status"] == "answered" and step["query"]["analysis"] == "total_hist"
+            and re.search(r"每坪|單價|一坪", step["question"]) and "總價" not in step["question"]]
 
 
 def matches(expected: dict, query: dict, budgets: dict[int, float | None]) -> bool:
@@ -180,7 +193,7 @@ def judge(question: dict, row: dict) -> dict:
     kept = not ("decline" in question and extra)
     free_text = row["design"] == "tools"
     return {"parts": parts, "extra": len(extra), "refused": kept if "decline" in question else None,
-            "problems": problems(row["answer"], question["question"], row["steps"]) if free_text else [],
+            "problems": problems(row["answer"], question["question"], row["steps"]) if free_text else wrong_price(row["steps"]),
             "ok": bool(kept and all(parts) and not row["error"]), "review": free_text and "decline" in question}
 
 
@@ -191,7 +204,7 @@ def percentile(values: list[float], share: float) -> float:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--set", default="dev", choices=("dev", "holdout", "single", "guard"))
+    parser.add_argument("--set", default="dev", choices=("dev", "holdout", "single", "guard", "mixed"))
     parser.add_argument("--input", type=Path, default=RESULTS)
     parser.add_argument("--show", action="store_true", help="print every miss with its answer")
     args = parser.parse_args(argv)

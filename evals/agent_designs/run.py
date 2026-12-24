@@ -122,6 +122,8 @@ def current(question: str, pin: Pin, model: Model) -> str:
 
 def split(question: str, pin: Pin, model: Model) -> str:
     parts = classify(model, SPLIT, f"問題：{question}", Split).questions
+    if len(parts) == 1:  # rewording can drop the word that has it refused: 「板橋近三年」 became 「這附近近三年」
+        return pin.ask(question)["answer"]
     return "\n".join(f"{number}. {part}\n{pin.ask(part)['answer']}" for number, part in enumerate(parts, 1))
 
 
@@ -141,7 +143,7 @@ def tools(question: str, pin: Pin, model: Model) -> str:
     return agent.run_sync(f"問題：{question}", usage_limits=UsageLimits(request_limit=MAX_CALLS + 2, tool_calls_limit=MAX_CALLS)).output
 
 
-DESIGNS = {"current": (current, qwen.QUERY_SYSTEM), "split": (split, SPLIT + qwen.QUERY_SYSTEM),
+DESIGNS = {"current": (current, qwen.QUERY_SYSTEM), "split": (split, SPLIT + qwen.QUERY_SYSTEM + "single part: original wording"),
            "tools": (tools, TOOLS + json.dumps(Step.model_json_schema(), ensure_ascii=False))}
 
 
@@ -217,7 +219,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--design", choices=DESIGNS, required=True)
     parser.add_argument("--model", choices=MODELS, required=True)
-    parser.add_argument("--set", choices=("dev", "holdout", "single", "guard"), required=True)
+    parser.add_argument("--set", choices=("dev", "holdout", "single", "guard", "mixed"), required=True)
     parser.add_argument("--runs", type=int, default=1)
     parser.add_argument("--rpm", type=float, help="requests per minute the model's quota allows")
     parser.add_argument("--only", nargs="*", help="question ids")

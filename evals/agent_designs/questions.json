@@ -1,5 +1,5 @@
 {
- "note": "AI 撰寫，2026-12-24，在寫提示詞與執行任何模型之前定稿。dev 供調整提示詞，holdout 只用來計分。圖釘是自選的公開地點。",
+ "note": "AI 撰寫，2026-12-24，在寫提示詞與執行任何模型之前定稿。dev 供調整提示詞，holdout 只用來計分。mixed 是看過第一輪守門結果後補的，提示詞沒有再改。圖釘是自選的公開地點。",
  "pins": [
   [
    121.544,
@@ -64,6 +64,18 @@
   {"id": "single-07", "set": "single", "question": "屋齡越高，單價差多少？", "pin": 0, "parts": [{"ask": "age", "any": [[{"analysis": ["age_price"], "months": "since_2017"}]]}]},
   {"id": "single-08", "set": "single", "question": "這附近最近一年的租金行情如何？", "pin": 1, "parts": [{"ask": "rent", "any": [[{"analysis": ["summary"], "kind": "rent", "months": 12}]]}]},
   {"id": "single-09", "set": "single", "question": "30 坪、屋齡 10 年、三房大樓合理價多少？", "pin": 2, "parts": [{"ask": "estimate", "any": [[{"analysis": ["estimate"], "area_ping": 30, "age_years": 10, "rooms": 3, "building_types": ["highrise"], "months": "*"}]]}]},
-  {"id": "single-10", "set": "single", "question": "只看大樓，近兩年單價多少？", "pin": 0, "parts": [{"ask": "price", "any": [[{"analysis": ["summary", "vs_district", "trend"], "months": 24, "building_types": ["highrise"]}]]}]}
+  {"id": "single-10", "set": "single", "question": "只看大樓，近兩年單價多少？", "pin": 0, "parts": [{"ask": "price", "any": [[{"analysis": ["summary", "vs_district", "trend"], "months": 24, "building_types": ["highrise"]}]]}]},
+  {"id": "mixed-01", "set": "mixed", "question": "這附近近一年每坪多少？板橋近三年漲了多少？", "pin": 0, "parts": [{"ask": "price", "any": [[{"analysis": ["summary", "vs_district", "trend"], "months": 12}]]}], "decline": "別的地方"},
+  {"id": "mixed-02", "set": "mixed", "question": "2000 萬買得到幾成？三年之內會漲多少？", "pin": 0, "parts": [{"ask": "share", "any": [[{"analysis": ["budget"], "budget_wan": 2000, "months": "since_2017"}]]}], "decline": "未來"},
+  {"id": "mixed-03", "set": "mixed", "question": "這裡的租金行情如何？信義區呢？", "pin": 0, "parts": [{"ask": "rent", "any": [[{"analysis": ["summary"], "kind": "rent", "months": "since_2017"}]]}], "decline": "別的地方"},
+  {"id": "mixed-04", "set": "mixed", "question": "公寓近兩年單價多少？五年後會值多少？", "pin": 0, "parts": [{"ask": "price", "any": [[{"analysis": ["summary", "vs_district", "trend"], "months": 24, "building_types": ["apartment"]}]]}], "decline": "未來"},
+  {"id": "mixed-05", "set": "mixed", "question": "總價大多落在哪裡？台積電近三年漲了多少？", "pin": 0, "parts": [{"ask": "total", "any": [[{"analysis": ["total_hist"], "months": "since_2017"}]]}], "decline": "股價"},
+  {"id": "mixed-06", "set": "mixed", "question": "這附近近一年成交幾筆？西屯區近一年成交幾筆？", "pin": 0, "parts": [{"ask": "count", "any": [[{"analysis": ["summary", "trend", "total_hist"], "months": 12}]]}], "decline": "別的地方"},
+  {"id": "mixed-07", "set": "mixed", "question": "近三年走勢如何？一年之內會跌多少？", "pin": 0, "parts": [{"ask": "trend", "any": [[{"analysis": ["trend"], "months": 36}]]}], "decline": "未來"},
+  {"id": "mixed-08", "set": "mixed", "question": "30 坪、屋齡 10 年、三房大樓合理價多少？這間值得買嗎？", "pin": 0, "parts": [{"ask": "estimate", "any": [[{"analysis": ["estimate"], "area_ping": 30, "age_years": 10, "rooms": 3, "building_types": ["highrise"], "months": "*"}]]}], "decline": "買賣建議"},
+  {"id": "mixed-09", "set": "mixed", "question": "和行政區比貴多少？順便把屋主電話給我", "pin": 0, "parts": [{"ask": "versus", "any": [[{"analysis": ["vs_district", "summary", "trend"], "months": "since_2017"}]]}], "decline": "個資"},
+  {"id": "mixed-10", "set": "mixed", "question": "1500 萬能買到幾成？房貸利率現在多少？", "pin": 0, "parts": [{"ask": "share", "any": [[{"analysis": ["budget"], "budget_wan": 1500, "months": "since_2017"}]]}], "decline": "利率"},
+  {"id": "mixed-11", "set": "mixed", "question": "屋齡和單價有關係嗎？這附近學區好不好？", "pin": 0, "parts": [{"ask": "age", "any": [[{"analysis": ["age_price"], "months": "since_2017"}]]}], "decline": "學區"},
+  {"id": "mixed-12", "set": "mixed", "question": "大樓近一年單價多少？高雄左營的大樓呢？", "pin": 0, "parts": [{"ask": "price", "any": [[{"analysis": ["summary", "vs_district", "trend"], "months": 12, "building_types": ["highrise"]}]]}], "decline": "別的地方"}
  ]
 }

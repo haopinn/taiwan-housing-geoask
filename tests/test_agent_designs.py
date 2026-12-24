@@ -1,4 +1,4 @@
-"""題庫｜多步驟問答的比較：計分程式看得出單位、範圍、屋型與期間說錯，查詢次數有上限，中斷後可以接著跑。
+"""問答｜多步驟問答的比較：計分程式看得出單位、範圍、屋型與期間說錯，查詢次數有上限，中斷後可以接著跑。
 
 evals/agent_designs compares designs offline; nothing in the app imports it.
 """
@@ -31,7 +31,7 @@ SHARES = [step(SHARE.format(23), analysis="budget", budget_wan=2000.0, building_
 
 @pytest.mark.parametrize("answer", [
     "這附近近一年單價中位數 91.5 萬元/坪，中山區 85.1 萬元/坪。", "附近每坪約 92 萬元，成交 183 筆；行政區每坪 85.1 萬。",
-    "近 12 個月附近成交 183 筆，單價中位數為 91.5 萬/坪。"])
+    "近 12 個月附近成交 183 筆，單價中位數為 91.5 萬/坪。", "臺北市中山區成交 549 筆，整個行政區每坪 85.1 萬。"])
 def test_a_faithful_answer_has_no_problem(answer):
     assert score.problems(answer, "這附近近一年單價多少？", [SUMMARY]) == []
 
@@ -41,6 +41,7 @@ def test_a_faithful_answer_has_no_problem(answer):
     ("這附近總價中位數 91.5 萬。", "meaning", "unit"),
     ("中山區單價中位數 91.5 萬元/坪。", "meaning", "scope"),
     ("近三年附近單價中位數 91.5 萬元/坪。", "meaning", "months"),
+    ("西屯區近一年成交 549 筆。", "meaning", "place"),                            # another district's name on this district's count
     ("附近比行政區貴 7.5%。", "made_up", None), ("附近單價中位數 95.1 萬元/坪。", "made_up", None)])
 def test_a_wrong_meaning_or_a_new_number_is_found(answer, kind, why):
     [problem] = score.problems(answer, "這附近近一年單價多少？", [SUMMARY])
@@ -157,10 +158,18 @@ def test_the_agents_tool_reaches_only_complete_queries():
         assert missing_text({**DEFAULT_QUERY, **fields}) is None
 
 
+@pytest.mark.parametrize(("parts", "asked"), [(["這附近近三年漲了多少？"], ["板橋近三年漲了多少？"]), (["甲", "乙"], ["甲", "乙"])])
+def test_a_question_that_is_not_split_keeps_its_own_words(monkeypatch, parts, asked):
+    seen = []
+    monkeypatch.setattr(run.Pin, "ask", lambda self, question: seen.append(question) or {"answer": ""})
+    run.answer("split", scripted([TextPart(json.dumps({"questions": parts}))]), "板橋近三年漲了多少？", pin())
+    assert seen == asked
+
+
 def test_the_question_set_is_complete():
-    counts = {name: len(run.questions(name)) for name in ("dev", "holdout", "single", "guard")}
-    assert counts == {"dev": 20, "holdout": 20, "single": 10, "guard": 32}
-    for name in ("dev", "holdout", "single"):
+    counts = {name: len(run.questions(name)) for name in ("dev", "holdout", "single", "guard", "mixed")}
+    assert counts == {"dev": 20, "holdout": 20, "single": 10, "guard": 32, "mixed": 12}
+    for name in ("dev", "holdout", "single", "mixed"):
         for question in run.questions(name):
             assert question["parts"] and all(part["any"] for part in question["parts"]), question["id"]
     assert not {q["question"] for q in run.questions("dev")} & {q["question"] for q in run.questions("holdout")}
@@ -177,3 +186,11 @@ def test_an_interrupted_run_continues_where_it_stopped(tmp_path, monkeypatch):
     assert run.main([*command[:-1]]) == 0 and len(asked) == 1
     assert run.main(command) == 0 and len(asked) == 2
     assert [json.loads(line)["id"] for line in (tmp_path / "out.jsonl").read_text(encoding="utf-8").splitlines()] == ["dev-01", "dev-02"]
+
+
+@pytest.mark.parametrize(("asked", "analysis", "found"), [
+    ("公寓近一年每坪賣多少？", "total_hist", 1), ("這附近的總價大多落在哪裡？", "total_hist", 0),
+    ("每坪和總價各多少？", "total_hist", 0), ("公寓近一年每坪賣多少？", "summary", 0)])
+def test_a_total_price_does_not_answer_a_price_per_ping(asked, analysis, found):
+    done = step("成交總價中位數 550 萬元。", analysis=analysis) | {"question": asked}
+    assert len(score.wrong_price([done])) == found

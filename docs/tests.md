@@ -74,6 +74,7 @@
 
 | 測試檔 | 在保護什麼 |
 |---|---|
+| [test_agent_designs.py](../tests/test_agent_designs.py) | 多步驟問答的比較：計分程式看得出單位、範圍、屋型與期間說錯，查詢次數有上限，中斷後可以接著跑。 |
 | [test_analysis_chat.py](../tests/test_analysis_chat.py) | 多輪對話每次只改使用者說到的條件，不支援或失敗的問題不動原本的查詢；每個回答都附八項依據，座標不送給外部模型。 |
 | [test_chart_chat.py](../tests/test_chart_chat.py) | 追問只改圖表被提到的部分，其他還適用的設定保留；做不出來的圖會說明原因，並保留上一張圖的設定。 |
 | [test_chat_feedback.py](../tests/test_chat_feedback.py) | 每一輪問答只留最後一次評分，也只能評有紀錄的那一輪；格式不對或跨站的請求會拒絕，回饋文字不寫進 log。 |
