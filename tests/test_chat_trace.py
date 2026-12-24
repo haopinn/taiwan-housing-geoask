@@ -38,11 +38,11 @@ def local_chat(monkeypatch, tmp_path, **fields):
 
 def test_an_answered_turn_keeps_question_pin_model_messages_steps_and_sql(monkeypatch, tmp_path):
     chat, path = local_chat(monkeypatch, tmp_path, analysis="summary", months=12)
-    reply = chat.ask(None, "這附近最近一年的房價和成交量是多少？", LON, LAT)
+    reply = chat.ask(None, "這附近最近一年的房價和成交量？", LON, LAT)
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     [row] = rows(path)
     assert (row["thread_id"], row["turn"], row["model"], row["status"]) == (reply["thread_id"], 1, qwen.MODEL, "answered")
-    assert row["question"] == "這附近最近一年的房價和成交量是多少？" and (row["longitude"], row["latitude"]) == (LON, LAT)
+    assert row["question"] == "這附近最近一年的房價和成交量？" and (row["longitude"], row["latitude"]) == (LON, LAT)
     assert json.loads(row["query"]) == reply["query"] and json.loads(row["patch"])["analysis"] == "summary"
     assert [step["node"] for step in json.loads(row["steps"])] == ["interpret", "merge", "query", "respond"]
     messages = json.loads(row["model_messages"])

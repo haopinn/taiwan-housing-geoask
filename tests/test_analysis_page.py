@@ -12,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import app.p0b as p0b
+from app.analysis_chat import STARTERS
 from test_p0b_service import ORIGIN, live_world
 
 STATIC = Path(p0b.ASSETS) / "static"
@@ -137,17 +138,25 @@ def test_the_map_script_draws_cells_only_when_the_server_sends_them():
         assert subprocess.run([node, "--check", str(STATIC / "p0b.js")], capture_output=True).returncode == 0
 
 
-# Runs p0b-ask.js in node with a DOM of plain objects, answers one question with the given chart, and prints every
-# node of the answer as [tag, own text, attributes].
-ASK_HARNESS = """
+# Runs p0b-ask.js in node with a DOM of plain objects. `starters` are the buttons the template rendered, `sent` every request.
+ASK_DOM = """
 const fs = require('fs');
 const [script, chart] = [process.argv[1], JSON.parse(process.argv[2])];
 class El {
   constructor(tag) { Object.assign(this, { tag, children: [], attrs: {}, on: {}, own: '', value: '', style: {} }); }
   set textContent(text) { this.own = String(text); this.children = []; }
   get textContent() { return this.own + this.children.map((c) => c.textContent ?? c).join(''); }
-  append(...items) { this.children.push(...items); }
-  prepend(...items) { this.children.unshift(...items); }
+  take(items) {
+    for (const item of items.filter((one) => one instanceof El)) {
+      item.parent?.children.splice(item.parent.children.indexOf(item), 1);
+      item.parent = this;
+    }
+  }
+  append(...items) { this.take(items); this.children.push(...items); }
+  prepend(...items) { this.take(items); this.children.unshift(...items); }
+  before(item) { item.parent?.children.splice(item.parent.children.indexOf(item), 1); item.parent = null; }
+  focus() { globalThis.focused = this; }
+  scrollIntoView() { globalThis.scrolled = this; }
   replaceChildren(...items) { this.children = items; }
   setAttribute(key, value) { this.attrs[key] = value; }
   getAttribute(key) { return this.attrs[key]; }
@@ -157,8 +166,21 @@ const nodes = {};
 globalThis.document = { querySelector: (id) => (nodes[id] ??= new El(id)), createElement: (tag) => new El(tag),
   createElementNS: (_ns, tag) => new El(tag) };
 globalThis.window = { pinInvestigation: { pin: () => ({ lng: 121.5, lat: 25 }) } };
-globalThis.fetch = async () => ({ ok: true, json: async () => ({ thread_id: 't', turn: 1, answer: '', changed: [], evidence: [], chart }) });
+const sent = [];
+let offers = [];
+globalThis.fetch = async (url, init) => {
+  sent.push([url, JSON.parse(init.body)]);
+  const turn = sent.filter(([to]) => to === '/api/ask').length;
+  if (url === '/api/suggestions') globalThis.beforeSuggestions?.();
+  return { ok: true, json: async () => (url === '/api/suggestions' ? { suggestions: offers }
+    : { thread_id: 't', turn, answer: '', changed: [], evidence: [], chart }) };
+};
+const buttons = document.querySelector('#ask-suggestion-buttons');
+buttons.append(...['甲', '乙'].map((text) => Object.assign(new El('button'), { own: text })));
 (0, eval)(fs.readFileSync(script, 'utf8'));
+"""
+# Answers one question with the given chart and prints every node of the answer as [tag, own text, attributes].
+ASK_HARNESS = ASK_DOM + """
 nodes['#ask-input'].value = 'q';
 nodes['#ask-form'].on.submit({ preventDefault() {} }).then(() => {
   const out = [];
@@ -169,12 +191,75 @@ nodes['#ask-form'].on.submit({ preventDefault() {} }).then(() => {
 """
 
 
-def drawn(chart):
+ASK_BUTTONS = ASK_DOM + """
+const [group, log] = [nodes['#ask-suggestions'], nodes['#ask-log']];
+const seen = [];
+const look = (step) => seen.push({ step, texts: buttons.children.map((b) => b.textContent), hidden: Boolean(group.hidden),
+  disabled: buttons.children.map((b) => Boolean(b.disabled)), under: log.children.map((li) => li.children.includes(group)),
+  focus: globalThis.focused === log.children[0] && globalThis.scrolled === log.children[0] && log.children.length > 0 });
+(async () => {
+  look('start');
+  offers = ['丙', '丁', '戊'];
+  const pressed = buttons.children[1].on.click();
+  look('sending');
+  await pressed;
+  look('first answer');
+  globalThis.focused = null;
+  offers = ['己'];
+  nodes['#ask-input'].value = '自己打的';
+  await nodes['#ask-form'].on.submit({ preventDefault() {} });
+  look('second answer');
+  offers = undefined;
+  await buttons.children[0].on.click();
+  look('no suggestions');
+  offers = ['太晚'];
+  globalThis.beforeSuggestions = () => nodes['#ask-reset'].on.click();   // pressed while the suggestions are on their way
+  nodes['#ask-input'].value = '問';
+  await nodes['#ask-form'].on.submit({ preventDefault() {} });
+  look('new conversation');
+  console.log(JSON.stringify({ seen, sent }));
+})();
+"""
+
+
+def in_node(program, chart):
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is not installed")
-    done = subprocess.run([node, "-e", ASK_HARNESS, str(STATIC / "p0b-ask.js"), json.dumps(chart)],
+    return subprocess.run([node, "-e", program, str(STATIC / "p0b-ask.js"), json.dumps(chart)],
                           capture_output=True, text=True, check=True)
+
+
+def test_suggested_questions_follow_the_latest_answer_only():
+    done = json.loads(in_node(ASK_BUTTONS, {"kind": "none"}).stdout)
+    steps = {row["step"]: row for row in done["seen"]}
+    assert steps["start"]["texts"] == ["甲", "乙"] and not steps["start"]["hidden"]
+    assert steps["sending"]["disabled"] == [True, True]                       # no second question while one is running
+    first = steps["first answer"]
+    assert first["texts"] == ["丙", "丁", "戊"] and first["disabled"] == [False] * 3 and first["under"] == [True] and first["focus"]
+    second = steps["second answer"]
+    assert second["texts"] == ["己"] and second["under"] == [True, False] and not second["focus"]   # typing keeps its focus
+    assert steps["no suggestions"]["hidden"]
+    fresh = steps["new conversation"]
+    assert fresh["texts"] == ["甲", "乙"] and not fresh["hidden"] and fresh["under"] == [] and fresh["disabled"] == [False, False]
+    asked = [body for url, body in done["sent"] if url == "/api/ask"]
+    assert [body["question"] for body in asked] == ["乙", "自己打的", "己", "問"]
+    assert set(asked[0]) == {"thread_id", "question", "longitude", "latitude"}   # a button sends what typing sends
+    assert [body for url, body in done["sent"] if url == "/api/suggestions"] == [{"thread_id": "t", "turn": n} for n in (1, 2, 3, 4)]
+
+
+def test_the_page_renders_the_starters_and_hides_them_without_a_pin(page):
+    _, html = page
+    group = html[html.index('id="ask-suggestions"'):html.index('id="ask-log"')]
+    assert re.findall(r'<button type="button">([^<]+)</button>', group) == list(STARTERS) and len(STARTERS) == 3
+    assert 'role="group"' in html and 'aria-labelledby="ask-suggestions-label"' in html
+    style = (STATIC / "p0b-ask.css").read_text(encoding="utf-8")
+    assert '#pin-panel:not([data-pin="placed"]) #ask-suggestions' in style and "min-block-size: 44px" in style
+    assert "dataset.pin" in (STATIC / "p0b-pin.js").read_text(encoding="utf-8")
+
+
+def drawn(chart):
+    done = in_node(ASK_HARNESS, chart)
     nodes = json.loads(done.stdout)
     assert "NaN" not in done.stdout and "null" not in done.stdout and "undefined" not in done.stdout
     return nodes

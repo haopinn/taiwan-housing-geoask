@@ -199,6 +199,7 @@ async function loadOverview() {
   showOverview(null);
   pinOverview.hidden = false;
   pinSummary.textContent = '正在查詢 1 公里內的成交…';
+  pinPanel.dataset.pin = 'placed';   // the suggested questions show only for a pin on the main island (p0b-ask.css)
   try {
     const response = await fetch('/api/pin-overview', {
       method: 'POST',
@@ -215,6 +216,7 @@ async function loadOverview() {
     }
     pinSummary.textContent = summaryText(data);
     if (data.status === 'ok') showOverview(data);
+    else pinPanel.dataset.pin = data.status;
   } catch (error) {
     if (error.name !== 'AbortError' && pinRequest === controller) pinSummary.textContent = '無法連線到查詢服務。';
   } finally {
@@ -245,6 +247,7 @@ function removeMarker() {
   pinMarker?.remove();
   pinMarker = null;
   pinLngLat = null;
+  delete pinPanel.dataset.pin;
   pinStatus.textContent = PIN_HINT;
   pinRequest?.abort();
   pinRequest = null;

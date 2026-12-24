@@ -24,7 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from app.analysis_chat import Conversation, interpret_question
+from app.analysis_chat import STARTERS, Conversation, interpret_question
 from app.chat_trace import ChatTrace
 from app.analysis_query import LiveAnalysis, _months_before
 from app.chart_regions import GRID_CELL_M
@@ -95,6 +95,12 @@ class AskRequest(PinPoint):
         if not 1 <= len(value) <= 200:
             raise ValueError("問題需為 1 到 200 字。")
         return value
+
+
+class SuggestionsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    thread_id: str = Field(min_length=1, max_length=64)
+    turn: int = Field(ge=1)
 
 
 Reason = Literal["wrong_numbers", "misunderstood", "bad_chart", "wrongly_refused", "slow"]
@@ -274,7 +280,7 @@ def create_app(source: SilverMap, *,
     @app.get("/", response_class=HTMLResponse)
     def page():
         return templates.get_template("p0b.html").render(
-            public=public_origin is not None, local_qwen=conversation is not None and conversation.model == qwen.MODEL)
+            starters=list(STARTERS), public=public_origin is not None, local_qwen=conversation is not None and conversation.model == qwen.MODEL)
 
     @app.get("/api/overview")
     def overview():
@@ -315,6 +321,16 @@ def create_app(source: SilverMap, *,
             raise HTTPException(error.status, str(error)) from None
         except Exception:
             raise HTTPException(503, "查詢資料暫時無法使用。") from None
+
+    @app.post("/api/suggestions")
+    def suggestions(body: SuggestionsRequest, request: Request):
+        require_same_origin_json(request, public_origin)
+        if conversation is None:
+            raise HTTPException(503, "尚未設定問答。")
+        try:
+            return {"suggestions": conversation.suggestions(body.thread_id, body.turn)}
+        except Exception:
+            raise HTTPException(503, "建議問題暫時無法使用。") from None
 
     @app.post("/api/feedback")
     def feedback(body: FeedbackRequest, request: Request):
@@ -375,7 +391,7 @@ def main(argv: list[str] | None = None) -> int:
         live = LiveAnalysis(silver, boundary, model=model, public=public)
         trace = ChatTrace()
         if args.local_qwen:
-            conversation = Conversation(qwen.interpret_local, live, taipei_today, model=qwen.MODEL, trace=trace)
+            conversation = Conversation(qwen.interpret_local, live, taipei_today, model=qwen.MODEL, trace=trace, pick=qwen.pick)
         else:
             conversation = Conversation(interpret_question, live, taipei_today, trace=trace)
     except BuildError as error:

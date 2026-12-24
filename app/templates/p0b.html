@@ -63,6 +63,10 @@
       {% endif %}
       <p class="disclosure">問題、圖釘位置、查詢紀錄與回饋內容會保存在本服務的主機上，用於除錯與改善。</p>
       <p id="ask-status" role="status" aria-live="polite"></p>
+      <div id="ask-suggestions" role="group" aria-labelledby="ask-suggestions-label">
+        <p id="ask-suggestions-label">你可以這樣問：</p>
+        <div id="ask-suggestion-buttons">{% for text in starters %}<button type="button">{{ text }}</button>{% endfor %}</div>
+      </div>
       <ol id="ask-log"></ol>
     </section>
     <section id="pin-overview" aria-label="落釘範圍成交摘要" hidden>

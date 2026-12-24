@@ -1,8 +1,10 @@
-"""問答｜本機 Qwen 判讀出的期間、半徑、市場與樓層，一律以問題原文為準；有衝突只重試一次，不會覆寫已存的條件。
+"""問答｜本機 Qwen 判讀出的期間、半徑、市場與樓層，一律以問題原文為準；有衝突只重試一次，不會覆寫已存的條件；過去漲跌與「整個區」不誤拒，點名其他地方仍拒答。
 
 Offline regressions for the opt-in P0b Qwen path.
 """
+import csv
 import json
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -93,6 +95,55 @@ def test_the_question_decides_the_floor_not_the_model(monkeypatch):
     with pytest.raises(ChatFailure) as error:
         qwen.interpret_local("改成200樓", query)
     assert error.value.status == 422
+
+
+REFUSED = dict(intent="unsupported", reason="rent_trend")
+
+
+@pytest.mark.parametrize(("text", "months"), [
+    ("最近三年漲了多少？", 36), ("房價這五年變化大嗎？", 60), ("這附近過去五年的房價走勢？", 60), ("這裡近兩年有沒有漲", 24),
+    ("過去一年跌了多少", 12), ("這一帶近三年漲幅如何", 36), ("附近近四年單價趨勢", 48), ("最近 6 個月漲還是跌？", 6)])
+@pytest.mark.parametrize("reason", ["rent_trend", "forecast"])
+def test_a_question_about_past_changes_is_not_refused(monkeypatch, text, months, reason):
+    scripted(monkeypatch, **{**REFUSED, "reason": reason})
+    read = qwen.interpret_local(text, {**DEFAULT_QUERY, "analysis": "summary", "months": 12})
+    assert (read.intent, read.reason, read.analysis, read.months) == ("query", None, "trend", months)
+
+
+@pytest.mark.parametrize("text", [
+    "這三年會漲多少？", "未來三年漲多少", "明年會漲嗎", "近三年租金漲多少", "近三年房價和租金走勢差多少", "南港近三年漲了多少",
+    "台積電近三年漲了多少", "近三年房貸利率變化", "漲了多少", "預測近三年走勢"])
+def test_future_rent_other_places_and_other_goods_stay_refused(monkeypatch, text):
+    scripted(monkeypatch, **REFUSED)
+    assert qwen.interpret_local(text, None).intent == "unsupported"
+
+
+@pytest.mark.parametrize("reason", ["other_place", "out_of_scope"])
+def test_only_a_reason_the_question_contradicts_is_overruled(monkeypatch, reason):
+    scripted(monkeypatch, **{**REFUSED, "reason": reason})
+    assert qwen.interpret_local("最近三年漲了多少？", None).reason == reason
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ("跟整個區比起來呢？", True), ("這裡比全區貴嗎？", True), ("整個區的房價如何", True), ("和整個行政區比，這裡貴還是便宜？", True),
+    ("這附近和全區的單價差多少", True), ("全區近三年的走勢", True), ("這個行政區的行情", True), ("本區的總價分布", True),
+    ("南港那邊整個區的行情如何", False), ("信義區整個區的房價", False), ("板橋全區近三年走勢", False), ("東湖整個行政區貴嗎", False),
+    ("台北車站那邊全區行情", False), ("整個區的治安如何", False), ("全區停電了嗎", False), ("整個區域的學區", False)])
+def test_the_whole_district_means_the_pins_own_only_without_another_name(text, expected):
+    assert qwen.names_district(text) is expected
+
+
+STATIONS = sorted({row["name"] for row in csv.DictReader(
+    (Path(__file__).parents[1] / "dbt/seeds/reference/rail_stations.csv").read_text(encoding="utf-8").splitlines())})
+
+
+@settings(max_examples=500, deadline=None)
+@given(name=st.sampled_from(STATIONS), suffix=st.sampled_from(["", "站", "那邊", "附近"]), data=st.data(),
+       sentence=st.sampled_from(["最近三年漲了多少", "跟整個區比起來呢", "這附近過去五年的房價走勢", "這裡比全區貴嗎"]))
+def test_a_station_name_anywhere_in_the_question_is_another_place(name, suffix, data, sentence):
+    assert qwen.about_here(sentence)
+    at = data.draw(st.integers(0, len(sentence)))
+    assert not qwen.about_here(sentence[:at] + name + suffix + sentence[at:])
 
 
 def test_radius_must_match_explicit_distance(monkeypatch):
