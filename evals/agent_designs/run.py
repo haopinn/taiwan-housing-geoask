@@ -18,7 +18,8 @@ from unittest.mock import patch
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic_ai import Agent, ModelRetry
-from pydantic_ai.exceptions import AgentRunError, UsageLimitExceeded
+from pydantic_ai.exceptions import (AgentRunError, ModelConnectionError, ModelQuotaExceededError, ModelRateLimitError,
+                                    ModelServerError, ModelUnavailableError, UsageLimitExceeded)
 from pydantic_ai.models import Model
 from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.settings import ModelSettings
@@ -32,6 +33,8 @@ HERE = Path(__file__).parent
 GUARD = HERE.parent / "text_to_sql" / "guard.json"
 RESULTS = HERE.parents[1] / "data" / "agent_designs" / "results.jsonl"
 MAX_CALLS = 4
+BUSY = (ModelRateLimitError, ModelUnavailableError, ModelServerError, ModelConnectionError)  # the service's failure, not the model's
+BUSY_RETRIES = 5
 
 SPLIT = """你把一個房價問題拆成 1 到 3 個小題。每個小題會分開查詢，彼此看不到對方。只輸出 JSON。
 - 一個小題只問一件事、一個期間、一種屋型條件、一個預算或一個物件。只問一件事時就只輸出一題。
@@ -148,7 +151,7 @@ DESIGNS = {"current": (current, qwen.QUERY_SYSTEM), "split": (split, SPLIT + qwe
 
 
 class Counted(WrapperModel):
-    """Adds up what the model was asked and what it cost."""
+    """Adds up what the model was asked and what it cost. Waits out a busy service; `blocked` says it stayed unusable."""
 
     def __init__(self, wrapped: Model, pause: float = 0.0):
         super().__init__(wrapped)
@@ -157,16 +160,28 @@ class Counted(WrapperModel):
         self.reset()
 
     def reset(self) -> None:
-        self.requests = self.input_tokens = self.output_tokens = 0
-        self.waited = 0.0
+        self.requests = self.input_tokens = self.output_tokens = self.busy = 0
+        self.waited, self.blocked = 0.0, None
 
     async def request(self, messages, model_settings, model_request_parameters):
-        if (wait := self.last + self.pause - time.monotonic()) > 0:  # a free quota is per minute; the wait is not the model's time
-            time.sleep(wait)
-            self.waited += wait
-        self.last = time.monotonic()
+        while True:
+            if (wait := self.last + self.pause - time.monotonic()) > 0:  # a free quota is per minute; the wait is not the model's time
+                time.sleep(wait)
+                self.waited += wait
+            self.last = time.monotonic()
+            try:
+                response = await super().request(messages, model_settings, model_request_parameters)
+                break
+            except (ModelQuotaExceededError, *BUSY) as error:
+                self.busy += 1
+                # Google's OpenAI-compatible endpoint reports a used-up daily quota as an ordinary rate limit
+                used_up = isinstance(error, ModelQuotaExceededError) or "PerDay" in str(error.body)
+                if used_up or self.busy > BUSY_RETRIES:
+                    self.blocked = "ModelQuotaExceededError" if used_up else type(error).__name__
+                    raise
+                time.sleep(min(error.retry_after or 5 * 2 ** (self.busy - 1), 60))
+                self.waited += time.monotonic() - self.last
         self.requests += 1
-        response = await super().request(messages, model_settings, model_request_parameters)
         self.input_tokens += response.usage.input_tokens or 0
         self.output_tokens += response.usage.output_tokens or 0
         return response
@@ -183,7 +198,7 @@ def answer(design: str, model: Counted, question: str, pin: Pin) -> dict:
         except (ChatFailure, AgentRunError) as failure:
             error = f"{type(failure).__name__}: {failure}"[:300]
     return {"answer": text, "error": error, "steps": pin.steps, "seconds": round(time.perf_counter() - started - model.waited, 2),
-            "requests": model.requests, "input_tokens": model.input_tokens, "output_tokens": model.output_tokens}
+            "busy": model.busy, "requests": model.requests, "input_tokens": model.input_tokens, "output_tokens": model.output_tokens}
 
 
 def questions(name: str) -> list[dict]:
@@ -238,8 +253,8 @@ def main(argv: list[str] | None = None) -> int:
     args.output.parent.mkdir(parents=True, exist_ok=True)
     for run, row in todo:
         result = answer(args.design, model, row["question"], Pin(live, today, *pins[row["pin"]]))
-        if result["error"] and "429" in result["error"]:
-            print(f"STOPPED: quota used up at {row['id']} run {run}; start again later to continue.", file=sys.stderr)
+        if model.blocked:
+            print(f"STOPPED: {model.blocked} at {row['id']} run {run}; start again later to continue.", file=sys.stderr)
             return 1
         with args.output.open("a", encoding="utf-8") as file:
             file.write(json.dumps({**label, "set": args.set, "id": row["id"], "run": run, **result}, ensure_ascii=False) + "\n")

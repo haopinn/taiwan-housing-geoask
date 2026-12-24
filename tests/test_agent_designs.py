@@ -6,6 +6,7 @@ import json
 
 import pytest
 from hypothesis import given, strategies as st
+from pydantic_ai.exceptions import ModelQuotaExceededError, ModelRateLimitError, ModelUnavailableError
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 
@@ -186,6 +187,35 @@ def test_an_interrupted_run_continues_where_it_stopped(tmp_path, monkeypatch):
     assert run.main([*command[:-1]]) == 0 and len(asked) == 1
     assert run.main(command) == 0 and len(asked) == 2
     assert [json.loads(line)["id"] for line in (tmp_path / "out.jsonl").read_text(encoding="utf-8").splitlines()] == ["dev-01", "dev-02"]
+
+
+DAILY = [{"error": {"details": [{"violations": [{"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier"}]}]}}]
+
+
+@pytest.mark.parametrize(("failure", "times", "saved", "asked"), [
+    (ModelUnavailableError("m", "busy"), 2, 1, 3), (ModelRateLimitError("m", "slow down"), 2, 1, 3),
+    (ModelUnavailableError("m", "busy"), 99, 0, run.BUSY_RETRIES + 1),
+    (ModelQuotaExceededError("m", "no credit"), 99, 0, 1), (ModelRateLimitError("m", "daily", body=DAILY), 99, 0, 1)])
+@pytest.mark.parametrize("design", ["split", "tools"])
+def test_a_busy_service_is_not_a_wrong_answer(tmp_path, monkeypatch, design, failure, times, saved, asked):
+    from evals.agent_designs import models
+    calls, slept = [], []
+
+    def reply(messages, info):
+        calls.append(1)
+        if len(calls) <= times:
+            raise failure
+        return ModelResponse(parts=[TextPart(json.dumps({"questions": ["甲"]}) if design == "split" else "好")])
+    monkeypatch.setattr(models, "load", lambda name: FunctionModel(reply))
+    monkeypatch.setattr(run, "service", lambda _: (run_query, lambda: TODAY))
+    monkeypatch.setattr(run.Pin, "ask", lambda self, question: {"answer": ""})
+    monkeypatch.setattr(run.time, "sleep", slept.append)
+    out = tmp_path / "out.jsonl"
+    status = run.main(["--design", design, "--model", "qwen", "--set", "dev", "--output", str(out), "--only", "dev-01"])
+    rows = run.saved(out)
+    assert (status, len(rows)) == (0 if saved else 1, saved)
+    assert len(calls) == asked
+    assert [row["busy"] for row in rows] == [2] * saved and len(slept) == len(calls) - 1
 
 
 @pytest.mark.parametrize(("asked", "analysis", "found"), [
