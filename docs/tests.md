@@ -20,7 +20,7 @@
 | 測試檔 | 在保護什麼 |
 |---|---|
 | [test_address_properties.py](../tests/test_address_properties.py) | 樓層不同或路段數字寫法不同，仍算同一個門牌；「之N」不同就分開，分不清樓層的寫法整串保留、不猜。 |
-| [test_geocode_moa_locations.py](../tests/test_geocode_moa_locations.py) | 回傳地址相符、座標系正確，門牌才給座標；查詢不超過每日額度，中斷後接著做，結果不明的查詢不會重送。 |
+| [test_geocode_moa_locations.py](../tests/test_geocode_moa_locations.py) | 回傳地址相符、座標系正確，門牌才給座標；查詢不超過每日額度，中斷後接著做，結果不明的查詢不會重送；新一期還沒有座標的成屋成交排在最前面。 |
 | [test_geocode_moa_parcels.py](../tests/test_geocode_moa_parcels.py) | 地號要與回傳的段名、母子號相符才給中心點與多邊形；限流、連續出錯或憑證失效就停下，憑證不會跟著轉址送出。 |
 | [test_geocode_tgos.py](../tests/test_geocode_tgos.py) | TGOS 試點只採完全比對的座標；預設試跑不連網，正式查詢有間隔並沿用已查過的結果，被限流就停。 |
 | [test_moa_district_guard.py](../tests/test_moa_district_guard.py) | 查到的點沒落在門牌所屬行政區時不給座標，改標待複查。 |
@@ -36,7 +36,7 @@
 |---|---|
 | [test_pin_valuation_data.py](../tests/test_pin_valuation_data.py) | 七位數的民國日期每一天都讀得對，其他文字一律當作沒有日期。 |
 | [test_rent_deals.py](../tests/test_rent_deals.py) | 只有一般的整戶住宅租約算進租金，社會住宅、分租與特殊關係都排除；單位是每坪每月，而且不影響買賣統計。 |
-| [test_silver_build.py](../tests/test_silver_build.py) | dbt 算出的成交底表與凍結的舊 Python 結果逐列一致，同一份輸入重建會得到相同結果；建置失敗不會換掉使用中的版本。 |
+| [test_silver_build.py](../tests/test_silver_build.py) | dbt 算出的成交底表與凍結的舊 Python 結果逐列一致，同一份輸入重建會得到相同結果；建置失敗不會換掉使用中的版本；每日新批次只給網站用，不進估價訓練。 |
 | [test_silver_functions.py](../tests/test_silver_functions.py) | 用隨機文字比對：dbt 清理文字、數字、民國日期、屋齡與樓層的結果都與 Python 規則相同；使用分區的分類不受「原屬」分區影響。 |
 | [test_special_notes_z3.py](../tests/test_special_notes_z3.py) | 用 Z3 證明特殊交易的備註規則：清單內的一般備註怎麼組合都不會誤判，最初核准要排除的仍然排除；dbt 的判斷與規則一致。 |
 

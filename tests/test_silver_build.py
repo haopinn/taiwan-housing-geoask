@@ -1,4 +1,4 @@
-"""成交底表｜dbt 算出的成交底表與凍結的舊 Python 結果逐列一致，同一份輸入重建會得到相同結果；建置失敗不會換掉使用中的版本。
+"""成交底表｜dbt 算出的成交底表與凍結的舊 Python 結果逐列一致，同一份輸入重建會得到相同結果；建置失敗不會換掉使用中的版本；每日新批次只給網站用，不進估價訓練。
 
 P2a Silver: the dbt deal book reproduces the Python deal book row for row, on edge cases chosen to break it.
 """
