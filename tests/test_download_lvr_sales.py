@@ -30,6 +30,7 @@ def make_archive(
     missing_csv: bool = False,
     bad_data_width: bool = False,
     bad_unrelated_width: bool = False,
+    other_format: str | None = None,
 ) -> bytes:
     output = io.BytesIO()
     listed_name = "absent.csv" if missing_csv else "a_lvr_land_a.csv"
@@ -48,6 +49,8 @@ def make_archive(
     writer.writerow(["build_time.xml", "schema-time.csv", "period fixture"])
     if bad_unrelated_width:
         writer.writerow(["a_lvr_land_b.csv", "schema-main-sale.csv", "presale fixture"])
+    if other_format:
+        writer.writerow([f"a_lvr_land_a{other_format}", "schema-main.csv", "the same table in another format"])
 
     with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("manifest.csv", manifest.getvalue().encode("utf-8"))
@@ -57,6 +60,8 @@ def make_archive(
         if bad_unrelated_width:
             archive.writestr("schema-main-sale.csv", "name,title\n預售,預售\n")
             archive.writestr("a_lvr_land_b.csv", "預售\npre-sale\n欄位多一欄,資料\n")
+        if other_format:
+            archive.writestr(f"a_lvr_land_a{other_format}", b"\xff not read")
         archive.writestr("build_time.xml", "<?xml version='1.0'?><root><period>fixture</period></root>")
     return output.getvalue()
 
@@ -102,6 +107,18 @@ class DownloadArchiveTests(unittest.TestCase):
         result = validate_archive(io.BytesIO(payload), regular_sales_only=True)
         self.assertEqual(result["csv_data_rows_by_table"], {"main": 1})
         self.assertEqual(result["data_files_by_type"]["csv_ignored_by_sales_filter"], 1)
+
+    def test_the_txt_and_xls_copies_in_a_past_package_are_ignored_and_other_formats_refused(self):
+        for suffix in (".txt", ".xls"):
+            with self.subTest(suffix=suffix):
+                payload = make_archive(other_format=suffix)
+                result = validate_archive(io.BytesIO(payload), regular_sales_only=True)
+                self.assertEqual(result["csv_data_rows_by_table"], {"main": 1})
+                self.assertEqual(result["data_files_by_type"]["other_format_ignored"], 1)
+                with self.assertRaisesRegex(ArchiveValidationError, "unsupported Manifest file type"):
+                    validate_archive(io.BytesIO(payload))
+        with self.assertRaisesRegex(ArchiveValidationError, "unsupported Manifest file type"):
+            validate_archive(io.BytesIO(make_archive(other_format=".exe")), regular_sales_only=True)
 
     def test_historical_download_without_resale_main_is_not_persisted(self):
         for filename, schema in (

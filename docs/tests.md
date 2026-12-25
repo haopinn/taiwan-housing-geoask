@@ -13,6 +13,7 @@
 | [test_news_rss.py](../tests/test_news_rss.py) | 同一來源的每則新聞或公告只存一次，保留第一次看到的版本；一個來源壞掉不影響其他來源，可能漏收時會標示。 |
 | [test_p0a_data.py](../tests/test_p0a_data.py) | 早期（P0a）的定位快照雜湊不符、鍵重複或經緯度對調時拒絕計算；資料列的順序不影響結果。 |
 | [test_parquet_dbt_pipeline.py](../tests/test_parquet_dbt_pipeline.py) | 合成的 ZIP 能轉成 Parquet，再通過 dbt build 與 data tests，算出的行政區成交筆數正確；重跑轉檔不會重做。 |
+| [test_update_lvr.py](../tests/test_update_lvr.py) | 每天抓新一期時，同一期只採一份（季包、補件後的前期檔、當期檔依序優先）；重跑不重抓，壞的一期不影響其他期，也不會洗掉原本能用的清單。 |
 
 ## 地址與定位
 

@@ -12,7 +12,7 @@ flowchart LR
     n1["NLSC 行政界"]
     n2["MLflow Champion（pin_mlflow promote）"]
     n3["fetch_news_rss（每小時）"]
-    n4["LVR 下載與季度回補（download_lvr_sales / backfill_lvr_sales）"]
+    n4["LVR 下載：每日新批次（update_lvr）與季度回補（download_lvr_sales / backfill_lvr_sales）"]
     n5["geocode_moa_locations（systemd 門牌定位）"]
     n6["build_silver：inputs.parquet（輸入檔清單）"]
     n7["dbt 單期 staging / mart（run_lvr_pipeline）"]
@@ -56,6 +56,7 @@ flowchart LR
     n14 --> n19
     n16 --> n3
     n17 --> n0
+    n17 --> n5
     n17 --> n19
     n18 --> n17
     n19 --> n13

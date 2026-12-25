@@ -22,7 +22,7 @@ RESOURCE_TYPES = {"source", "seed", "model", "exposure"}
 
 # Python dependencies complement the dbt graph. Update these declarations when a reader/writer changes.
 PYTHON_NODES = {
-    "download": "LVR 下載與季度回補（download_lvr_sales / backfill_lvr_sales）",
+    "download": "LVR 下載：每日新批次（update_lvr）與季度回補（download_lvr_sales / backfill_lvr_sales）",
     "raw": "Raw ZIP 與 release metadata",
     "prepare": "prepare_lvr_parquet / prepare_lvr_history",
     "parquet": "交易 Parquet（主檔與明細）",
@@ -47,7 +47,7 @@ PYTHON_NODES = {
 PYTHON_EDGES = {
     ("download", "raw"), ("raw", "prepare"), ("prepare", "parquet"),
     ("parquet", "geocode"), ("boundary", "geocode"), ("moa_api", "geocode"),
-    ("geocode", "moa_sqlite"), ("parquet", "inputs"), ("raw", "inputs"),
+    ("geocode", "moa_sqlite"), ("silver", "geocode"), ("parquet", "inputs"), ("raw", "inputs"),
     ("moa_sqlite", "snapshot"), ("parquet", "snapshot"), ("boundary", "snapshot"),
     ("raw", "training"), ("boundary", "app"),
     ("training", "published"), ("published", "champion"),

@@ -24,8 +24,8 @@ from pathlib import Path
 
 import polars as pl
 
-from scripts.geocode_moa_locations import (RENT_RELEASES, STATE, classify, district_places, in_district, location_key,
-                                           read_snapshot, release_paths)
+from scripts.geocode_moa_locations import (RECENT_RELEASES, RENT_RELEASES, STATE, classify, district_places, in_district,
+                                           location_key, read_snapshot, release_paths)
 from scripts.moa_villages import BOUNDARY, Boundary, BuildError, load_boundary
 from scripts.p0b_data import taipei_today
 from scripts.pin_valuation_data import (ALL_COUNTIES, CANCEL, RENT_LEASE, RENT_REQUIRED, REMARK, RESALE_REQUIRED, TAIPEI,
@@ -55,7 +55,8 @@ PROFILES = {"app": {"include_reported": True}, "training": {"include_reported": 
 
 
 def profile_sources(profile: str) -> dict[str, list[Path]]:
-    """The release files a profile reads: the app adds the 2017-2022 history; training reads the pinned releases.
+    """The release files a profile reads. Training reads the pinned releases; the app adds the 2017-2022 history and
+    the releases since the last pinned season (scripts.update_lvr).
 
     "history" lists the files whose addresses may reuse existing MOA matches (they have no queue links of their own).
     """
@@ -64,8 +65,18 @@ def profile_sources(profile: str) -> dict[str, list[Path]]:
     history_sales, presales, history_rents = history_inputs(HISTORY_MANIFEST)
     if profile == "training":
         return {"sales": sales, "presale": presales, "rent": rents, "history": []}
-    return {"sales": [*sales, *history_sales], "presale": presales, "rent": [*rents, *history_rents],
-            "history": list(dict.fromkeys([*history_sales, *presales, *history_rents]))}
+    recent_sales, recent_presales, recent_rents = [], [], []
+    if RECENT_RELEASES.is_file():
+        recent_sales, recent_presales, recent_rents = history_inputs(RECENT_RELEASES)
+        # That list has the current version of every release that is not a whole season, so the pinned one goes.
+        sales = [path for path in sales if "season=" in path.as_posix()]
+
+    def merged(*groups):
+        return list(dict.fromkeys(path.resolve() for group in groups for path in group))  # a season may be in two lists
+
+    return {"sales": merged(sales, history_sales, recent_sales), "presale": merged(presales, recent_presales),
+            "rent": merged(rents, history_rents, recent_rents),
+            "history": merged(history_sales, presales, history_rents, recent_sales, recent_presales, recent_rents)}
 
 
 def _history_links(db, paths, boundary: Boundary, as_of: date) -> pl.DataFrame:
@@ -188,8 +199,9 @@ def prepare_inputs(sources: dict[str, list[Path]], archives, include_reported: b
                         "absent": [c for c in (*optional, *ZONING, *FLOORS[market]) if c not in present]}
     frame = pl.DataFrame(rows, schema={"input_index": pl.Int64, "market": pl.String, "path": pl.String,
                                        "release": pl.String, "captured_on": pl.Date})
-    captured = [c for _path, c in index.values() if c is not None]
-    archive_meta = {"releases": len(index), "captured_on": max(captured).isoformat() if captured else None}
+    # Only what the build reads: an archive that was replaced, or could not be converted, says nothing about it.
+    captured = frame["captured_on"].max()
+    archive_meta = {"releases": frame["release"].n_unique(), "captured_on": captured.isoformat() if captured else None}
     return frame, {"sources": spec, "archives": archive_meta}
 
 
