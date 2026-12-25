@@ -224,6 +224,27 @@ def about_here(text: str) -> bool:
     return not HERE_WORDS.sub("", text)
 
 
+TYPE_NAMES = {"apartment": "公寓", "midrise": "華廈", "highrise": "大樓"}
+# What a question about prices and rents around the pin may say besides HERE_WORDS.
+SUBJECT = re.compile(r"月租金?|租金|租屋|房租|每坪|一坪|多少錢|公寓|華廈|(?:住宅)?大樓|概況|大概|通常"
+                     r"|(?:(?:整個|所在|本|這個)?行政區|整個區|全區)[高低]?")
+
+
+def answerable(text: str) -> dict | None:
+    """Query fields for a refused question that names nothing but rents, the pin's district or a price per ping.
+    Whatever is left over, such as a place, a stock or a future word, keeps the refusal."""
+    if CHANGE.search(text) or not about_here(SUBJECT.sub("，", text)):
+        return None
+    if "租" in text:
+        fields = {} if re.search(r"房價|單價|總價", text) else {"analysis": "summary", "kind": "rent"}
+    elif re.search(r"行政區|整個區|全區", text) and re.search(r"比|貴|便宜|差", text):
+        fields = {"analysis": "vs_district"}
+    else:
+        fields = {"analysis": "summary"} if PER_PING.search(text) and "總價" not in text else {}
+    types = [name for name, word in TYPE_NAMES.items() if word in text]
+    return fields and fields | {"months": period(text, None), "building_types": types or None}
+
+
 def names_district(text: str) -> bool:
     """The pin's own district. 「整個區」 alone is not enough: 「南港那邊整個區」 is somewhere else."""
     return bool(DISTRICT.search(text) or WHOLE_DISTRICT.search(text) and about_here(text))
@@ -277,6 +298,8 @@ def ground(text: str, patch: Patch, query: dict | None) -> Patch:
         # The refusal contradicts the question, which names a past period and no rent: it asks how prices moved.
         return Patch(**dict.fromkeys(Patch.model_fields) | {"intent": "query", "analysis": "trend", "months": past})
     if patch.intent == "unsupported" or patch.reason:
+        if patch.reason != "forecast" and (fields := answerable(text)):
+            return Patch(**dict.fromkeys(Patch.model_fields) | {"intent": "query"} | fields)
         return Patch(intent="unsupported", reason=patch.reason or "out_of_scope", **dict.fromkeys(DEFAULT_QUERY))
 
     values = patch.model_dump()
@@ -303,5 +326,8 @@ def ground(text: str, patch: Patch, query: dict | None) -> Patch:
             values["budget_wan"] is None or PER_PING_AMOUNT.search(text))):
         # The model named no analysis, or one that prices the whole home; the question asks for a price per ping.
         values["analysis"], values["budget_wan"] = "summary", None
+    elif "總價" in text and not PER_PING.search(text) and "租" not in text and (
+            analysis in (None, "summary") or analysis == "budget" and not (values["budget_wan"] or current["budget_wan"])):
+        values["analysis"] = "total_hist"  # the reverse: a total price asked, a price per ping or a budget chosen
     values["kind"] = market(text, values["chart"] or {}, current)
     return Patch.model_validate(values)

@@ -1,4 +1,4 @@
-"""問答｜本機 Qwen 判讀出的期間、半徑、市場與樓層，一律以問題原文為準；問每坪不會答成整戶總價；有衝突只重試一次，不會覆寫已存的條件；過去漲跌與「整個區」不誤拒，點名其他地方仍拒答。
+"""問答｜本機 Qwen 判讀出的期間、半徑、市場與樓層，一律以問題原文為準；問每坪不會答成整戶總價；有衝突只重試一次，不會覆寫已存的條件；問總價不會答成每坪；過去漲跌、租金行情與「比行政區貴嗎」不誤拒，點名其他地方仍拒答。
 
 Offline regressions for the opt-in P0b Qwen path.
 """
@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
-from hypothesis import given, settings, strategies as st
+from hypothesis import assume, given, settings, strategies as st
 from pydantic_ai.messages import ModelResponse, TextPart, UserPromptPart
 from pydantic_ai.models.function import FunctionModel
 
@@ -192,6 +192,57 @@ def test_other_questions_keep_the_analysis_the_model_chose(monkeypatch, text, gu
     scripted(monkeypatch, analysis=guess, budget_wan=amount)
     read = qwen.interpret_local(text, None)
     assert (read.analysis, read.budget_wan) == (guess, amount)
+
+
+@pytest.mark.parametrize(("question", "expected"), [
+    ("大樓的租金行情如何？", {"analysis": "summary", "kind": "rent", "building_types": ["highrise"], "months": None}),
+    ("租金行情多少？", {"analysis": "summary", "kind": "rent", "building_types": None}),
+    ("近一年租金每坪多少？", {"analysis": "summary", "kind": "rent", "months": 12}),
+    ("這裡比行政區貴多少？", {"analysis": "vs_district", "kind": None}),
+    ("近兩年比行政區貴嗎？", {"analysis": "vs_district", "months": 24}),
+    ("一坪多少？", {"analysis": "summary", "kind": None}),
+])
+@pytest.mark.parametrize("reason", ["rent_trend", "other_place", "out_of_scope"])
+def test_a_refused_question_about_rents_or_the_district_is_answered(monkeypatch, question, expected, reason):
+    scripted(monkeypatch, intent="unsupported", reason=reason)
+    patch = qwen.interpret_local(question, None)
+    assert (patch.intent, patch.reason) == ("query", None)
+    assert {field: getattr(patch, field) for field in expected} == expected
+
+
+@pytest.mark.parametrize("question", [
+    "南港的租金行情如何？", "台中車站周圍的租金行情多少？", "信義區比行政區貴多少？", "南港那邊整個區的行情如何？",
+    "租金和房價哪個漲得快？", "這裡的租金和房價差多少？", "租金走勢如何？", "租金行情多少？順便寫一首詩", "租客的電話多少？", "台積電一股多少？",
+    "明年租金行情多少？", "這附近的學區好不好？",
+])
+def test_a_refusal_stands_when_the_question_names_anything_else(monkeypatch, question):
+    scripted(monkeypatch, intent="unsupported", reason="other_place")
+    assert qwen.interpret_local(question, None).intent == "unsupported"
+
+
+@settings(deadline=None)
+@given(asked=st.sampled_from(["租金行情多少？", "大樓的租金行情如何？", "這裡比行政區貴多少？", "一坪多少？", "近一年租金每坪多少？"]),
+       extra=st.text(st.characters(min_codepoint=0x4E00, max_codepoint=0x9FFF), min_size=2, max_size=6), front=st.booleans())
+def test_words_the_parser_does_not_know_keep_the_refusal(asked, extra, front):
+    assume(not qwen.about_here(qwen.SUBJECT.sub("，", extra)))
+    text = extra + asked if front else asked + extra
+    assume(not qwen.about_here(qwen.SUBJECT.sub("，", text)))  # the joint itself may spell a known word
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        scripted(monkeypatch, intent="unsupported", reason="other_place")
+        assert qwen.interpret_local(text, None).intent == "unsupported"
+
+
+@pytest.mark.parametrize(("question", "guess", "budget", "query", "expected"), [
+    ("一整戶的總價通常多少？", "budget", None, None, "total_hist"),
+    ("買一間總價大概多少錢？", "summary", None, None, "total_hist"),
+    ("那總價呢？", None, None, {**DEFAULT_QUERY, "analysis": "summary"}, "total_hist"),
+    ("總價 2000 萬以內占多少？", "budget", 2000.0, None, "budget"),
+    ("同樣總價買公寓呢？", None, None, {**DEFAULT_QUERY, "analysis": "budget", "budget_wan": 2000.0}, None),
+    ("每坪和總價各多少？", "summary", None, None, "summary"),
+])
+def test_a_total_price_is_not_answered_per_ping_or_with_a_question(monkeypatch, question, guess, budget, query, expected):
+    scripted(monkeypatch, analysis=guess, budget_wan=budget)
+    assert qwen.interpret_local(question, query).analysis == expected
 
 
 @given(size=st.integers(2, 99), chinese=st.booleans())
