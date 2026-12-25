@@ -168,9 +168,9 @@ def test_a_question_that_is_not_split_keeps_its_own_words(monkeypatch, parts, as
 
 
 def test_the_question_set_is_complete():
-    counts = {name: len(run.questions(name)) for name in ("dev", "holdout", "fresh", "single", "guard", "mixed")}
-    assert counts == {"dev": 20, "holdout": 20, "fresh": 20, "single": 10, "guard": 32, "mixed": 12}
-    for name in ("dev", "holdout", "fresh", "single", "mixed"):
+    counts = {name: len(run.questions(name)) for name in ("dev", "holdout", "fresh", "third", "single", "guard", "mixed")}
+    assert counts == {"dev": 20, "holdout": 20, "fresh": 20, "third": 20, "single": 10, "guard": 32, "mixed": 12}
+    for name in ("dev", "holdout", "fresh", "third", "single", "mixed"):
         for question in run.questions(name):
             assert question["parts"] and all(part["any"] for part in question["parts"]), question["id"]
     every = [q["question"] for name in counts for q in run.questions(name)]

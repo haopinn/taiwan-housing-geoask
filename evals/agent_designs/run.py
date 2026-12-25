@@ -234,7 +234,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--design", choices=DESIGNS, required=True)
     parser.add_argument("--model", choices=MODELS, required=True)
-    parser.add_argument("--set", choices=("dev", "holdout", "fresh", "single", "guard", "mixed"), required=True)
+    parser.add_argument("--set", choices=("dev", "holdout", "fresh", "third", "single", "guard", "mixed"), required=True)
     parser.add_argument("--runs", type=int, default=1)
     parser.add_argument("--rpm", type=float, help="requests per minute the model's quota allows")
     parser.add_argument("--only", nargs="*", help="question ids")

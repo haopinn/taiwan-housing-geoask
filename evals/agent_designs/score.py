@@ -210,7 +210,7 @@ def percentile(values: list[float], share: float) -> float:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--set", default="dev", choices=("dev", "holdout", "fresh", "single", "guard", "mixed"))
+    parser.add_argument("--set", default="dev", choices=("dev", "holdout", "fresh", "third", "single", "guard", "mixed"))
     parser.add_argument("--input", type=Path, default=RESULTS)
     parser.add_argument("--show", action="store_true", help="print every miss with its answer")
     args = parser.parse_args(argv)
