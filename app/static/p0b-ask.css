@@ -10,6 +10,14 @@
 #ask-section .disclosure { font-size: .8rem; margin: .35rem 0 0; }
 #ask-status { margin: .3rem 0 0; font-size: .8rem; color: #465853; overflow-wrap: anywhere; }
 #ask-status:empty { margin: 0; }
+#ask-suggestions { margin: .5rem 0 0; }
+#pin-panel:not([data-pin="placed"]) #ask-suggestions { display: none; }
+#ask-suggestions-label { margin: 0 0 .3rem; font-size: .8rem; color: #465853; }
+#ask-suggestion-buttons { display: grid; gap: .4rem; }
+#ask-suggestion-buttons button { min-block-size: 44px; padding: .4rem .7rem; border: 1px solid #285d4f; border-radius: .35rem; background: #f3f7f5; color: #19382e; font: inherit; font-size: .85rem; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
+#ask-suggestion-buttons button:hover { background: #e3ede8; }
+#ask-suggestion-buttons button:disabled { opacity: .55; cursor: default; }
+#ask-suggestion-buttons button:focus-visible, #ask-log > li:focus-visible { outline: 3px solid #b8571f; outline-offset: 2px; }
 #ask-log { list-style: none; margin: .4rem 0 0; padding: 0; min-inline-size: 0; }
 #ask-log > li { min-inline-size: 0; padding-block: .55rem; }
 #ask-log > li + li { border-block-start: 1px solid #d6e0db; }

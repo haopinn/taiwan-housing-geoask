@@ -23,9 +23,14 @@
   const askReset = document.querySelector('#ask-reset');
   const askStatus = document.querySelector('#ask-status');
   const askLog = document.querySelector('#ask-log');
+  const askNext = document.querySelector('#ask-suggestions');
+  const askNextLabel = document.querySelector('#ask-suggestions-label');
+  const askNextButtons = document.querySelector('#ask-suggestion-buttons');
+  const askStarters = [...askNextButtons.children].map((button) => button.textContent);
 
   let askThreadId = null;
   let askRequest = null;
+  let askLatest = null;   // the answer the suggested questions belong to
 
   // ---- DOM helpers ----
 
@@ -1076,21 +1081,56 @@
     return li;
   }
 
-  async function askSend(event) {
-    event.preventDefault();
+  // ---- suggested questions: one group that moves under the latest answer ----
+
+  function askOffer(texts, label) {
+    askNextLabel.textContent = label;
+    askNextButtons.replaceChildren(...texts.map((text) => {
+      const button = askEl('button', text);
+      button.type = 'button';
+      button.addEventListener('click', () => askSend(text));
+      return button;
+    }));
+    askNext.hidden = !texts.length;
+  }
+
+  function askBusy(busy) {
+    for (const button of [askSubmit, ...askNextButtons.children]) button.disabled = busy;
+  }
+
+  // The answer is already shown, so a failure here only means no buttons.
+  async function askSuggest(data) {
+    let texts = [];
+    try {
+      const response = await fetch('/api/suggestions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ thread_id: data.thread_id, turn: data.turn }),
+        cache: 'no-store',
+      });
+      if (response.ok) texts = (await response.json()).suggestions ?? [];
+    } catch { /* no buttons */ }
+    if (askLatest !== data) return;   // a newer answer or a new conversation
+    askOffer(texts, '你可以接著問：');
+    if (askRequest) askBusy(true);
+  }
+
+  // ---- sending ----
+
+  async function askSend(suggested) {
     const point = window.pinInvestigation?.pin();
     if (!point) {
       askStatus.textContent = '請先在地圖落釘，再提問。';
       return;
     }
-    const question = askInput.value.trim();
+    const question = suggested ?? askInput.value.trim();
     if (!question) {
       askStatus.textContent = '請輸入問題。';
       return;
     }
     const controller = new AbortController();
     askRequest = controller;
-    askSubmit.disabled = true;
+    askBusy(true);
     askStatus.textContent = '正在查詢…';
     let data = null;
     try {
@@ -1120,17 +1160,30 @@
     } finally {
       if (askRequest === controller) {
         askRequest = null;
-        askSubmit.disabled = false;
+        askBusy(false);
       }
     }
     if (!data) return;
     askThreadId = data.thread_id;
     if (askInput.value.trim() === question) askInput.value = '';
     askStatus.textContent = '';
-    askLog.prepend(askEntry(data, question));
+    const entry = askEntry(data, question);
+    askLatest = data;
+    askOffer([]);
+    entry.append(askNext);
+    askLog.prepend(entry);
+    if (suggested) {   // the pressed button is gone, and the new answer is above it
+      entry.tabIndex = -1;
+      entry.focus({ preventScroll: true });
+      entry.scrollIntoView({ block: 'start' });   // focus alone may stop with the top of a tall answer cut off
+    }
+    await askSuggest(data);
   }
 
-  askForm.addEventListener('submit', askSend);
+  askForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    return askSend();
+  });
 
   // Enter submits; Shift+Enter inserts a newline; Enter while an IME is composing is left alone.
   askInput.addEventListener('keydown', (event) => {
@@ -1142,9 +1195,13 @@
   askReset.addEventListener('click', () => {
     askRequest?.abort();
     askRequest = null;
-    askSubmit.disabled = false;
     askThreadId = null;
+    askLatest = null;
+    askLog.before(askNext);
     askLog.replaceChildren();
+    askOffer(askStarters, '你可以這樣問：');
+    askBusy(false);
     askStatus.textContent = '';
   });
+  askOffer(askStarters, '你可以這樣問：');
 })();

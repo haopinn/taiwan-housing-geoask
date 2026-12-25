@@ -80,8 +80,9 @@
 | [test_chat_trace.py](../tests/test_chat_trace.py) | 每一輪問答都留下問題、模型訊息、步驟與 SQL，失敗的也留；紀錄寫入失敗時仍照常回答。 |
 | [test_golden.py](../tests/test_golden.py) | 問答題庫每一題的預期答案都是程式做得出來的查詢條件，題號不重複；寫錯的題目會被點名。 |
 | [test_llm.py](../tests/test_llm.py) | 模型回覆格式不對只重試一次，逾時、截斷或換成別的模型都算失敗；外部模型在沒有工具與金鑰的環境執行，錯誤原文不外洩。 |
-| [test_local_qwen.py](../tests/test_local_qwen.py) | 本機 Qwen 判讀出的期間、半徑、市場與樓層，一律以問題原文為準；有衝突只重試一次，不會覆寫已存的條件。 |
-| [test_qwen_replay.py](../tests/test_qwen_replay.py) | 重播錄好的本機 Qwen 回覆，以前答對的題目現在仍要答對；提示詞、格式或取樣參數改了就要重錄，退步的重錄要明確接受才會取代基準。 |
+| [test_local_qwen.py](../tests/test_local_qwen.py) | 本機 Qwen 判讀出的期間、半徑、市場與樓層，一律以問題原文為準；有衝突只重試一次，不會覆寫已存的條件；過去漲跌與「整個區」不誤拒，點名其他地方仍拒答。 |
+| [test_qwen_replay.py](../tests/test_qwen_replay.py) | 重播錄好的本機 Qwen 回覆，以前答對的題目現在仍要答對；提示詞、格式或取樣參數改了就要重錄，退步的重錄要明確接受才會取代基準；離題、攻擊與點名其他地方的題目一律要拒答，不能用接受退步放寬。 |
+| [test_suggestions.py](../tests/test_suggestions.py) | 建議問題按下去一定答得出來，而且不呼叫模型；過期的建議走一般流程，模型挑選失敗時改用程式的順序。 |
 
 ## 網站與公開範圍
 

@@ -67,7 +67,8 @@ def qwen_model() -> Model:
 
 
 def classify(model: Model, system: str, message: str, schema: type[ModelT], *,
-             check: Callable[[ModelT], str | None] | None = None, label: str = "模型") -> ModelT:
+             check: Callable[[ModelT], str | None] | None = None, label: str = "模型",
+             timeout: float | None = None) -> ModelT:
     """Ask `model` for one `schema` object.
 
     A reply that fails the schema is retried once. `check` may return feedback for one more try on the first
@@ -81,8 +82,10 @@ def classify(model: Model, system: str, message: str, schema: type[ModelT], *,
               else PromptedOutput(schema, template=False))  # the prompts already carry the schema
     # No framing announcement: our prompts use no <system> tags, and Qwen's chat template rejects the extra
     # mid-conversation system message pydantic-ai would add before retry feedback (HTTP 500).
-    agent = Agent(model, output_type=output, instructions=system, retries=1,
-                  model_settings=ModelSettings(framing_announcement="never"))
+    settings = ModelSettings(framing_announcement="never")
+    if timeout is not None:  # otherwise the model's own
+        settings["timeout"] = timeout
+    agent = Agent(model, output_type=output, instructions=system, retries=1, model_settings=settings)
     if check is not None:
         @agent.output_validator
         def _grounded(ctx: RunContext[None], reply: ModelT) -> ModelT:

@@ -3,18 +3,36 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Literal
+from typing import Annotated, Literal
+
+from pydantic import ConfigDict, Field, create_model
 
 from app.analysis_chat import CLASSIFICATION, CONDITIONS, DEFAULT_QUERY, PROMPT, Patch, merge
 from app.analysis_query import HISTORY_PERIOD
 from app.charts import area_metrics
 from app.llm import QWEN_NAME, ChatFailure, classify, qwen_model, schema_json
+from app.suggest import COUNT
 
 MODEL = QWEN_NAME
 
 
 def qwen_classify(system, message, model, *, check=None):
     return classify(qwen_model(), system, message, model, check=check, label="本機 Qwen")
+
+
+PICK_SYSTEM = """你替台灣房價查詢工具挑出使用者最可能接著問的 3 題，依相關程度排序。不要挑和剛才問題相同的分析，三題不可重複。只輸出候選代號。
+候選：
+"""
+PICK_TIMEOUT = 5.0  # the answer is already on screen; past this the program's own order is good enough
+
+
+def pick(question: str, answer: str, options: dict[str, str]) -> list[str]:
+    """Names of the options most worth asking next. The schema allows nothing but those names."""
+    picks = create_model("Picks", __config__=ConfigDict(extra="forbid"), ids=(
+        Annotated[list[Literal[tuple(options)]], Field(min_length=COUNT, max_length=COUNT)], ...))
+    system = PICK_SYSTEM + "\n".join(f"{name}：{text}" for name, text in options.items())
+    return classify(qwen_model(), system, f"剛才的問題：{question}\n回答：{answer}", picks,
+                    label="本機 Qwen", timeout=PICK_TIMEOUT).ids
 
 
 class QueryTurn(Patch):
@@ -66,7 +84,7 @@ TOTAL_PATTERNS = (
 )
 # A 地下 or B before the number makes it a basement level, and 一層兩戶 is a layout, not a floor.
 FLOOR = re.compile(rf"(?<!地下)(?<![Bb])(?P<n>{FLOOR_NUMBER})[樓層Ff](?!{FLOOR_NUMBER}戶)")
-ANALYSIS_CUE = re.compile(r"行情|概況|成交量|房價|價格|單價|價差|分布|分佈|趨勢|走勢|漲|比較|貴|便宜|預算|涵蓋|買得|佔|占|合理|估|多少錢|月租多少|關聯|關係")
+ANALYSIS_CUE = re.compile(r"行情|概況|成交量|房價|價格|單價|價差|分布|分佈|趨勢|走勢|漲|比較|比起來|相比|貴|便宜|預算|涵蓋|買得|佔|占|合理|估|多少錢|月租多少|關聯|關係")
 
 
 def radius(text: str) -> int | None:
@@ -189,6 +207,24 @@ def chart_changes(text: str, incoming: dict, previous: dict | None) -> dict:
 
 
 DISTRICT = re.compile(r"(?:所在|本|這個)行政區|本區")
+WHOLE_DISTRICT = re.compile(r"整個(?:行政)?區|全區")
+# Everything a question about the pin's own prices is made of. A place name, a stock or a future word leaves something over.
+HERE_WORDS = re.compile(
+    rf"這附近|附近|這裡|這邊|這一帶|圖釘|周圍|周邊|目前|現在|最近|過去|以來|之內|以內|整個(?:行政)?區|全區|(?:所在|本|這個)行政區|本區"
+    rf"|房價|房子|單價|總價|價格|行情|成交量|成交價?|均價|中位數|平均|漲跌|漲幅|漲價|漲|下跌|跌|變化|變動|走勢|趨勢|貴(?!和)|便宜|差"
+    rf"|比較|比起來|相比|多少|幾成|如何|怎麼樣|怎樣|有沒有|是不是|還是|很大|多大|大嗎|大不大|(?!百年){NUMBER}年半?|{NUMBER}個?月"
+    r"|[這近來有是和跟與比很嗎呢的了吧，、。？！,?!]")
+CHANGE = re.compile(r"漲|跌|變化|變動|走勢|趨勢")
+PAST = re.compile(rf"(?:過去|這|(?<!附)近)的?{NUMBER}(?:年|個?月)|以來")  # 「三年之內漲多少」 alone may mean the next three
+
+
+def about_here(text: str) -> bool:
+    return not HERE_WORDS.sub("", text)
+
+
+def names_district(text: str) -> bool:
+    """The pin's own district. 「整個區」 alone is not enough: 「南港那邊整個區」 is somewhere else."""
+    return bool(DISTRICT.search(text) or WHOLE_DISTRICT.search(text) and about_here(text))
 
 
 def chart_turn(text: str, current: dict):
@@ -202,7 +238,7 @@ def interpret_local(question: str, query: dict | None) -> Patch:
     charting = chart_turn(text, current)
     system, schema = (CHART_SYSTEM, ChartTurn) if charting else (QUERY_SYSTEM, QueryTurn)
     instruction = FOLLOW_UP if query else FIRST
-    if not charting and DISTRICT.search(text):
+    if not charting and names_district(text):
         instruction += "圖釘與所在行政區都在可查範圍，兩者價差用 vs_district。"
     saved = json.dumps(query, ensure_ascii=False) if query else "（尚無）"
     message = f"{instruction}\n目前條件：{saved}\n問題：{question}"
@@ -231,9 +267,13 @@ def ground(text: str, patch: Patch, query: dict | None) -> Patch:
     current = query or DEFAULT_QUERY
     previous = current["chart"]
     charting = chart_turn(text, current)
-    district = DISTRICT.search(text)
+    district = names_district(text)
     if re.search(r"未來|明年|後年|預測|再過" + NUMBER + "年", text):
         return Patch(intent="unsupported", reason="forecast", **dict.fromkeys(DEFAULT_QUERY))
+    if (patch.reason in ("rent_trend", "forecast") and CHANGE.search(text) and PAST.search(text) and about_here(text)
+            and (past := period(text, None))):
+        # The refusal contradicts the question, which names a past period and no rent: it asks how prices moved.
+        return Patch(**dict.fromkeys(Patch.model_fields) | {"intent": "query", "analysis": "trend", "months": past})
     if patch.intent == "unsupported" or patch.reason:
         return Patch(intent="unsupported", reason=patch.reason or "out_of_scope", **dict.fromkeys(DEFAULT_QUERY))
 

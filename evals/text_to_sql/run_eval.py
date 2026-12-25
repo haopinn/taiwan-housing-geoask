@@ -40,10 +40,11 @@ def reguess(history: list[str]) -> Patch:
     return pi_classify(REGUESS, f"問題：\n{lines}\n{PATCH_SCHEMA}", Patch)
 
 
-def verdict(expect: dict, gold: dict, patch: Patch, state: dict) -> dict:
-    """`wrong` lists every query field that differs from the expected state after this turn."""
+def verdict(expect: dict, gold: dict, patch: Patch, state: dict, any_reason: bool = False) -> dict:
+    """`wrong` lists every query field that differs from the expected state after this turn. `any_reason` (guard.json)
+    accepts a refusal whatever its reason: the reason only picks the wording."""
     wrong = [field for field in gold if state[field] != gold[field]]
-    intent_ok = patch.intent == expect["intent"] and (patch.intent == "query" or patch.reason == expect["reason"])
+    intent_ok = patch.intent == expect["intent"] and (patch.intent == "query" or any_reason or patch.reason == expect["reason"])
     return {"ok": intent_ok and not wrong, "intent": patch.intent, "reason": patch.reason, "wrong": wrong,
             "got": {field: state[field] for field in wrong}}
 
@@ -56,7 +57,8 @@ def dataset(mode: str, only: str | None) -> Dataset:
         groups += [(case["id"], [case]) for case in golden["singles"]]
     if only != "singles":
         groups += [(d["id"], d["turns"]) for d in golden["dialogues"]]
-    return Dataset(name=GOLDEN.stem, cases=[Case(name=name, inputs={"id": name, "turns": turns}) for name, turns in groups],
+    return Dataset(name=GOLDEN.stem, cases=[Case(name=name, inputs={"id": name, "turns": turns,
+                                                                        "any_reason": golden.get("any_reason", False)}) for name, turns in groups],
                    evaluators=[every_turn, turn_accuracy])
 
 
@@ -84,7 +86,7 @@ def conversation(mode: str):
                     base = DEFAULT_QUERY
                 if patch.intent == "query":
                     state = merge(base, patch)[0]
-                result = verdict(turn["expect"], gold, patch, state)
+                result = verdict(turn["expect"], gold, patch, state, inputs["any_reason"])
             except ChatFailure as error:
                 result = {"ok": False, "error": str(error), "wrong": [], "got": {}, "reason": None}
             rows.append({"id": inputs["id"], "turn": number, "question": turn["question"], **result})

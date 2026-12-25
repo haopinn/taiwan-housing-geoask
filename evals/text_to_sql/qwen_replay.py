@@ -1,4 +1,4 @@
-"""Record local Qwen replies for the three question sets (3 runs) and let CI replay them.
+"""Record local Qwen replies for the four question sets (3 runs) and let CI replay them.
 
 Replies are recorded at the pydantic-ai model boundary, so a changed prompt, schema, retry feedback or earlier
 turn changes the key and asks for a re-record. Usage: python -m evals.text_to_sql.qwen_replay [--accept]
@@ -26,7 +26,7 @@ from app import llm, qwen
 from app.llm import ChatFailure
 from evals.text_to_sql import run_eval
 
-SETS = ("golden.json", "qwen_checks.json", "qwen_recheck.json")
+SETS = ("golden.json", "qwen_checks.json", "qwen_recheck.json", "guard.json")
 REPLAY = Path(__file__).with_name("qwen_replay.json")
 RUNS = 3
 MISSING = "沒有這輪模型輸入的錄製回覆；請在本機 GPU 重新錄製。"

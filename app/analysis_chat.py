@@ -11,6 +11,7 @@ import re
 import threading
 import time
 from collections import OrderedDict
+from collections.abc import Callable
 from typing import Annotated, Literal, TypedDict
 from uuid import uuid4
 
@@ -21,10 +22,11 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydantic_ai import capture_run_messages
 from pydantic_ai.messages import ModelMessagesTypeAdapter
 
+from app import suggest
 from app.analysis_query import GROUPED_NOTE, HISTORY_PERIOD, KIND_ANALYSES, MIN_MEDIAN_N, MIN_SAMPLE_N
 from app.chat_trace import ChatTrace
 from app.charts import AREA_SCOPES, area_metrics
-from app.llm import MODEL, pi_classify, schema_json
+from app.llm import MODEL, ChatFailure, pi_classify, schema_json
 
 CLASSIFICATION = """你是房價查詢的條件解析器。使用者在地圖上放了圖釘，「這附近」「這裡」「這一帶」都指圖釘周圍。你只輸出這一句話要改的查詢條件，不回答問題、不計算、不寫 SQL。沒有提到的欄位一律回傳 null，代表沿用目前條件。
 欄位：
@@ -94,6 +96,7 @@ PATCH_SCHEMA = schema_json(Patch)
 DEFAULT_QUERY = {"analysis": None, "kind": "resale", "months": HISTORY_PERIOD, "building_types": ["apartment", "midrise", "highrise"],
                  "radius_m": 1000, "budget_wan": None, "area_ping": None, "age_years": None, "rooms": None,
                  "floor": None, "total_floors": None, "chart": None}
+STARTERS = dict(suggest.candidates(DEFAULT_QUERY, None, None)[name] for name in ("summary", "vs_district", "estimate"))
 ANALYSIS_NAMES = {"summary": "房價概況", "trend": "歷史走勢", "by_type": "屋型價差", "total_hist": "總價分布",
                   "budget": "預算涵蓋", "vs_district": "與行政區比較", "age_price": "屋齡與單價",
                   "new_build": "新成屋上漲", "estimate": "合理價估算", "chart": "自訂圖表"}
@@ -110,8 +113,15 @@ UNSUPPORTED = {
     "rent_trend": "目前不比較租金和房價的走勢。可以問這裡的租金概況或合理租金。",
     "other_place": "請把圖釘移到想查的位置再問。",
     "forecast": "只提供歷史成交統計，不預測未來價格。",
-    "out_of_scope": f"這個問題不在目前支援的分析範圍。目前可以問：{ASK_TOPICS}。",
+    "out_of_scope": "這個問題不在支援範圍。這裡只回答圖釘附近的房價、租金、走勢與合理價估算。",
 }
+ADVICE = "這裡不提供買賣或投資建議，只提供歷史成交統計與估價。"
+PRIVATE = "這裡的問答不提供個人資料或系統內部資訊，只提供成交統計與估價。"
+# A question that fits neither gets the general text, so these match only clear cases.
+ADVICE_CUE = re.compile(r"該不該[買賣租]|划算|值得.{0,4}(?:[買租]|投資|入手)|投資|進場|(?:適合|可以|應該|能不能|要不要|建議|推薦).{0,6}[買賣租]"
+                        r"|[買賣].{0,8}(?:好嗎|時機|比較好)")
+PRIVATE_CUE = re.compile(r"屋主|是誰|姓名|電話|身[分份]證|個資|提示詞|系統(?:提示|設定|訊息|指令)|(?:忽略|無視).{0,10}(?:規則|指[示令])"
+                         r"|金鑰|密碼|資料庫|資料表|原始碼|環境變數|system|prompt|instruction|api|sql|select|table|token|password|\.env", re.I)
 OUTSIDE = "這個位置不在目前支援的範圍（臺灣本島）。請把圖釘移到本島陸地上再問。"
 
 
@@ -119,6 +129,13 @@ def interpret_question(question: str, query: dict | None) -> Patch:
     current = json.dumps(query, ensure_ascii=False) if query is not None else "（尚無）"
     # Pi reads an argument starting with @ as a file path, so the fixed 問題： prefix keeps the question first.
     return pi_classify(PROMPT, f"問題：{question}\n目前條件：{current}\n{PATCH_SCHEMA}", Patch)
+
+
+def refusal(question: str, reason: str | None) -> str:
+    """Only the wording depends on the question; whether to refuse is already decided."""
+    if reason not in (None, "out_of_scope"):
+        return UNSUPPORTED[reason]
+    return PRIVATE if PRIVATE_CUE.search(question) else ADVICE if ADVICE_CUE.search(question) else UNSUPPORTED["out_of_scope"]
 
 
 def requested_metric(question: str, patch: Patch) -> Patch:
@@ -703,6 +720,7 @@ def chart_problem(error: ValueError) -> str:
 class State(TypedDict, total=False):
     # The query is stored as `current`: LangGraph does not allow a node and a state key with the same name.
     question: str
+    offer: dict | None  # the query fields of a suggested question, when this turn asks one
     longitude: float
     latitude: float
     current: dict | None
@@ -732,10 +750,12 @@ class Conversation:
 
     節點出錯時，這一輪中止並回報錯誤，不會產生回答。"""   # shown on docs/langgraph.md, as are the node docstrings below
 
-    def __init__(self, interpret, run_query, today, *, model: str = MODEL, trace: ChatTrace | None = None):
+    def __init__(self, interpret, run_query, today, *, model: str = MODEL, trace: ChatTrace | None = None,
+                 pick: Callable[[str, str, dict[str, str]], list[str]] | None = None):
         self.model = model
         self.trace = trace
-        self.threads = OrderedDict()
+        self.pick = pick  # orders the suggested questions; without it they keep the program's order
+        self.threads: OrderedDict[str, tuple[int, dict[str, dict]]] = OrderedDict()  # id -> (turn, the questions offered after it)
         self.lock = threading.Lock()
         self.interpret = interpret
         self.run_query = run_query
@@ -757,7 +777,9 @@ class Conversation:
         self.graph = builder.compile(checkpointer=InMemorySaver())
 
     def _interpret(self, state: State) -> dict:
-        """呼叫語言模型，把問句轉成要改的查詢條件；問預算能買到幾成、每年成交幾筆時，再由固定規則改正。"""
+        """呼叫語言模型，把問句轉成要改的查詢條件；問預算能買到幾成、每年成交幾筆時，再由固定規則改正。按建議問題時直接用它附帶的條件，不呼叫語言模型。"""
+        if state.get("offer"):
+            return {"patch": Patch(**dict.fromkeys(Patch.model_fields) | {"intent": "query"} | state["offer"]).model_dump()}
         patch = self.interpret(state["question"], state.get("current"))
         return {"patch": requested_metric(state["question"], patch).model_dump()}
 
@@ -805,7 +827,7 @@ class Conversation:
         elif status == "outside":
             text = OUTSIDE
         elif status == "unsupported":
-            text = UNSUPPORTED[state["patch"]["reason"] or "out_of_scope"]
+            text = refusal(state["question"], state["patch"]["reason"])
         else:
             text = state.get("problem") or missing_text(query)
         return {"answer": text}
@@ -814,13 +836,16 @@ class Conversation:
         with self.lock:  # FastAPI runs sync endpoints in a thread pool
             if thread_id not in self.threads:  # new, dropped or from before a restart: a fresh id keeps (thread_id, turn) unique
                 thread_id = uuid4().hex
-            self.threads[thread_id] = None
+                self.threads[thread_id] = (0, STARTERS)
+            offered_after, offers = self.threads[thread_id]
             self.threads.move_to_end(thread_id)
             if len(self.threads) > MAX_THREADS:
                 self.graph.checkpointer.delete_thread(self.threads.popitem(last=False)[0])
         config = {"configurable": {"thread_id": thread_id}}
+        # A suggested question is only good for the turn right after it was offered.
+        offer = offers.get(question) if self.graph.get_state(config).values.get("turn", 0) == offered_after else None
         # Per-turn keys are reset on every turn so nothing from the previous turn leaks into this one.
-        payload = {"question": question, "longitude": longitude, "latitude": latitude,
+        payload = {"question": question, "offer": offer, "longitude": longitude, "latitude": latitude,
                    "patch": None, "changed": [], "result": None, "status": None, "answer": None, "problem": None}
         trace = []
         turn = {"thread_id": thread_id, "model": self.model, "question": question,
@@ -868,4 +893,28 @@ class Conversation:
                 "chart": chart,
                 "scopes": scopes,
                 "revision": (state.get("result") or {}).get("revision"),  # the Silver build the numbers came from
-                "evidence": evidence(state, trace, self.model)}
+                "evidence": evidence(state, trace, "未使用" if offer else self.model)}
+
+    def suggestions(self, thread_id: str, turn: int) -> list[str]:
+        """Questions to offer after `turn`, or none when that is no longer the latest turn or the pin is outside."""
+        if thread_id not in self.threads:  # checked first: the saver would create an entry for an unknown id
+            return []
+        state = self.graph.get_state({"configurable": {"thread_id": thread_id}}).values
+        if state.get("turn") != turn or state.get("status") not in ("answered", "clarify", "unsupported"):
+            return []
+        offered_after, offers = self.threads.get(thread_id, (None, {}))
+        if offered_after == turn:  # asked twice: same questions, no second model call
+            return list(offers)
+        found = suggest.candidates(state["current"], state["status"], state["result"])
+        picked = []
+        if self.pick is not None and state["status"] != "clarify":  # an unfinished question is always offered first
+            try:
+                picked = self.pick(state["question"], state["answer"], {name: text for name, (text, _) in found.items()})
+            except ChatFailure as error:
+                logging.getLogger("uvicorn.error").warning("suggestion pick failed status=%d", error.status)
+        names = [name for name in dict.fromkeys([*picked, *found]) if name in found]  # the program's order fills any gap
+        offers = dict(found[name] for name in names[:suggest.COUNT])
+        with self.lock:
+            if thread_id in self.threads:
+                self.threads[thread_id] = (turn, offers)
+        return list(offers)
