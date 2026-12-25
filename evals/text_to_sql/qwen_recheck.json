@@ -107,6 +107,51 @@
      "analysis": "summary"
     }
    }
+  },
+  {
+   "id": "ask-1",
+   "question": "大樓的租金行情如何？",
+   "expect": {
+    "intent": "query",
+    "query": {
+     "analysis": "summary",
+     "kind": "rent",
+     "building_types": [
+      "highrise"
+     ]
+    }
+   }
+  },
+  {
+   "id": "ask-2",
+   "question": "租金每坪多少？",
+   "expect": {
+    "intent": "query",
+    "query": {
+     "analysis": "summary",
+     "kind": "rent"
+    }
+   }
+  },
+  {
+   "id": "ask-3",
+   "question": "這裡比行政區貴多少？",
+   "expect": {
+    "intent": "query",
+    "query": {
+     "analysis": "vs_district"
+    }
+   }
+  },
+  {
+   "id": "ask-4",
+   "question": "一整戶的總價通常多少？",
+   "expect": {
+    "intent": "query",
+    "query": {
+     "analysis": "total_hist"
+    }
+   }
   }
  ],
  "dialogues": [
@@ -206,6 +251,31 @@
       "intent": "query",
       "query": {
        "analysis": "summary"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "ask-d1",
+   "turns": [
+    {
+     "question": "這附近近一年的房價行情如何？",
+     "expect": {
+      "intent": "query",
+      "query": {
+       "analysis": "summary",
+       "months": 12
+      }
+     }
+    },
+    {
+     "question": "那總價呢？",
+     "expect": {
+      "intent": "query",
+      "query": {
+       "analysis": "total_hist",
+       "months": 12
       }
      }
     }
