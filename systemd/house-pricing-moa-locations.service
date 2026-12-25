@@ -10,6 +10,8 @@ ExecStart=/home/haopinnn/house_pricing/.venv/bin/python -m scripts.geocode_moa_l
 Restart=on-failure
 RestartSec=5min
 RestartPreventExitStatus=78
+# An empty queue ends the worker. Staying "active" lets the nightly try-restart start it for new deals; a stopped one stays off.
+RemainAfterExit=yes
 
 [Install]
 WantedBy=default.target

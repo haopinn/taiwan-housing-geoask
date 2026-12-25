@@ -14,15 +14,15 @@ import json
 import re
 import sys
 import urllib.request
+import zipfile
 from collections.abc import Iterable
-from datetime import date, datetime
-from email.utils import parsedate_to_datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from scripts.backfill_lvr_sales import backfill
 from scripts.download_lvr_sales import _atomic_write_json, download_latest
 from scripts.geocode_moa_locations import RECENT_RELEASES, SOURCE_ROOT
-from scripts.pin_valuation_data import RAW_ROOT, TAIPEI
+from scripts.pin_valuation_data import RAW_ROOT
 from scripts.prepare_lvr_parquet import convert_archive_to_parquet
 
 SITE = "https://plvr.land.moi.gov.tw/"
@@ -35,6 +35,15 @@ MARKETS = ("sales", "presale", "rent")  # also the converter's cohort names
 def season_of(published: date) -> str:
     """The season package that replaces a release: 115S4 holds the nine published from 10-01 to 12-21 of 2026."""
     return f"{published.year - 1911}S{(published.month + 2) // 3}"
+
+
+def published_on(build_time: str) -> date:
+    """The day a package came out, from the sales registrations its build_time.xml says it covers (1st-10th: the 21st)."""
+    found = re.search(r"登記日期\s*(\d{3})年(\d{1,2})月(1|11|21)日", build_time)
+    if not found:
+        raise ValueError("no registration period")
+    first, day = date(int(found[1]) + 1911, int(found[2]), 1), int(found[3])
+    return first.replace(day=21) if day == 1 else (first + timedelta(days=31)).replace(day=day - 10)
 
 
 def chosen(held: dict[date, list[dict]], seasons: Iterable[str]) -> dict[date, list[dict]]:
@@ -59,7 +68,8 @@ def _listed(page: str, heading: str, pattern: str) -> list[str]:
 
 
 def _versions(folder: Path) -> list[dict]:
-    return [json.loads(path.read_text(encoding="utf-8")) for path in sorted(folder.glob("sha256-*.json"))]
+    return [json.loads(path.read_text(encoding="utf-8")) | {"archive": path.with_suffix(".zip")}
+            for path in sorted(folder.glob("sha256-*.json"))]
 
 
 def _convert(archive: Path, parquet_root: Path, folder: str) -> dict[str, str]:
@@ -89,18 +99,21 @@ def update(raw_root: Path = RAW_ROOT, parquet_root: Path = SOURCE_ROOT) -> list[
         raw = raw_root / "sales_history" / f"season={season}"
         if not _versions(raw):
             backfill(season, season, raw_root / "sales_history", parquet_root / "sales_history")
-        newest = max(_versions(raw), key=lambda meta: meta["downloaded_at_utc"])
-        return _convert(raw / f"{newest['release_id']}.zip", parquet_root, f"{{}}_history/{raw.name}")
+        latest = max(_versions(raw), key=lambda meta: meta["downloaded_at_utc"])
+        return _convert(latest["archive"], parquet_root, f"{{}}_history/{raw.name}")
 
     def fetch_current() -> None:
         with _open(CURRENT_URL, "HEAD") as response:
             stamp = response.headers["Last-Modified"]
-        day = parsedate_to_datetime(stamp).astimezone(TAIPEI).date()
-        folder = recent / f"published={day.replace(day=max(d for d in (1, 11, 21) if d <= day.day))}"
-        if all(meta["response_headers"]["last_modified"] != stamp for meta in _versions(folder)):
-            download_latest(CURRENT_URL, folder, regular_sales_only=True)
+        if all(meta["response_headers"]["last_modified"] != stamp for meta in _versions(newest)):
+            download_latest(CURRENT_URL, newest, regular_sales_only=True)
+
+    def period(meta: dict) -> date:
+        with zipfile.ZipFile(meta["archive"]) as archive:
+            return published_on(archive.read("build_time.xml").decode("utf-8"))
 
     recent = raw_root / "recent"
+    newest = recent / "newest"  # one folder for all of them: the build refuses the same archive in two places
     available = _listed("DownloadSeason_ajax_list", "前季下載", r'<option value="(1\d{2}S[1-4])"')
     if not available:
         raise RuntimeError("no seasons listed")
@@ -120,11 +133,13 @@ def update(raw_root: Path = RAW_ROOT, parquet_root: Path = SOURCE_ROOT) -> list[
 
     held = {date.fromisoformat(folder.name.removeprefix("published=")): _versions(folder)
             for folder in recent.glob("published=*")}
+    for meta in _versions(newest):
+        if day := attempt("newest release", lambda: period(meta)):
+            held.setdefault(day, []).append(meta)
     for published, versions in chosen(held, seasons).items():
         folder = f"published={published}"
         for meta in versions:
-            if paths := attempt(str(published), lambda: _convert(recent / folder / f"{meta['release_id']}.zip",
-                                                                 parquet_root, f"recent/{{}}/{folder}")):
+            if paths := attempt(str(published), lambda: _convert(meta["archive"], parquet_root, f"recent/{{}}/{folder}")):
                 add(str(published), paths)
                 break
     if inputs["sales"]:

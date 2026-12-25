@@ -4,9 +4,10 @@ from __future__ import annotations
 import io
 import json
 import re
+import urllib.error
 import urllib.request
 import zipfile
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -14,7 +15,8 @@ from hypothesis import example, given, strategies as st
 
 from app import analysis_history
 from scripts import update_lvr
-from scripts.update_lvr import CURRENT_URL, PAST_URL, chosen, season_of, update
+from scripts.pin_valuation_data import _archive_index
+from scripts.update_lvr import CURRENT_URL, PAST_URL, chosen, published_on, season_of, update
 from test_parquet_dbt_pipeline import make_fixture_zip
 
 FIRST, PAST = "first", "past"  # the package as first served, and the one re-served later with late records
@@ -69,12 +71,15 @@ class Register:
         make_fixture_zip(tmp_path / "base.zip")
         self.base = (tmp_path / "base.zip").read_bytes()
         self.past, self.seasons, self.downloads = {}, {}, []
-        self.newest = (self.package("newest"), "Mon, 21 Dec 2026 00:00:47 GMT")
+        self.newest = (self.package("newest", "115年12月1日"), "Mon, 21 Dec 2026 00:00:47 GMT")
         self.pages = {"DownloadSeason_ajax_list": "前季下載", "DownloadHistory_ajax_list": "前期下載"}
 
-    def package(self, note: str) -> bytes:
-        payload = io.BytesIO(self.base)
-        with zipfile.ZipFile(payload, "a") as archive:
+    def package(self, note: str, registered_from: str = "") -> bytes:
+        payload = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(self.base)) as base, zipfile.ZipFile(payload, "w") as archive:
+            for name in base.namelist():
+                archive.writestr(name, base.read(name) if name != "build_time.xml" else
+                                 f"<lvr_time>登記日期 {registered_from}至 115年12月10日之買賣案件</lvr_time>")
             archive.writestr("note", note)  # not in the Manifest: only makes the bytes differ
         return payload.getvalue()
 
@@ -134,7 +139,7 @@ def test_a_second_run_downloads_nothing(register, run, monkeypatch):
 def test_late_records_then_the_season_package_replace_what_was_served_first(register, run):
     _, _, served_first = run()
     register.past = {"20261221": register.package("with late records")}
-    register.newest = (register.package("january"), "Fri, 01 Jan 2027 00:00:30 GMT")
+    register.newest = (register.package("january", "115年12月11日"), "Fri, 01 Jan 2027 00:00:30 GMT")
     failed, periods, with_late_records = run()
     assert (failed, periods) == ([], ["2026-12-21", "2027-01-01"])
     assert with_late_records["sales"][0] != served_first["sales"][0]
@@ -142,14 +147,39 @@ def test_late_records_then_the_season_package_replace_what_was_served_first(regi
     failed, periods, listing = run()
     assert (failed, periods) == ([], ["115S4", "2027-01-01"])
     assert listing["sales"][0].startswith("sales_history/season=115S4/")  # where the pinned lists expect it later
-    assert len(list(run.raw.glob("recent/published=2026-12-21/*.zip"))) == 2  # nothing is deleted
+    assert len(list(run.raw.glob("recent/*/*.zip"))) == 3  # nothing is deleted
 
 
 def test_the_newest_package_is_fetched_again_when_it_is_reissued(register, run):
     run()
-    register.newest = (register.package("reissued"), "Tue, 22 Dec 2026 03:00:00 GMT")
+    register.newest = (register.package("reissued", "115年12月1日"), "Tue, 22 Dec 2026 03:00:00 GMT")
     register.downloads.clear()
     assert run()[:2] == ([], ["2026-12-21"]) and register.downloads == [CURRENT_URL]
+
+
+def test_the_file_date_does_not_decide_the_period(register, run):
+    """The build refuses the same archive twice, so a touched file must not become a second release."""
+    first = run()
+    register.newest = (register.newest[0], "Fri, 01 Jan 2027 02:00:00 GMT")
+    assert run() == first
+    assert len(_archive_index(run.raw.rglob("sha256-*.zip"))) == 1
+    register.newest = (register.package("january", "115年12月11日"), "Thu, 31 Dec 2026 15:50:00 GMT")  # out ten minutes early
+    assert run()[:2] == ([], ["2026-12-21", "2027-01-01"])
+
+
+def test_a_newest_package_without_its_period_is_refused(register, run):
+    run()
+    register.newest = (register.package("no period"), "Fri, 01 Jan 2027 00:00:30 GMT")
+    failed, periods, _ = run()
+    assert failed == ["newest release: ValueError"] and periods == ["2026-12-21"]
+
+
+@given(DAYS)
+def test_a_release_comes_out_ten_days_after_the_period_it_covers(day):
+    """Registrations of the 1st-10th come out on the 21st, of the 11th-20th on the 1st, of the 21st-end on the 11th."""
+    last = {21: day.replace(day=10), 1: day - timedelta(days=1), 11: day.replace(day=1) - timedelta(days=1)}[day.day]
+    start = last.replace(day={21: 1, 1: 11, 11: 21}[day.day])
+    assert published_on(f"登記日期 {start.year - 1911}年{start.month}月{start.day}日至") == day
 
 
 def test_a_bad_release_is_skipped_and_retried(register, run):
