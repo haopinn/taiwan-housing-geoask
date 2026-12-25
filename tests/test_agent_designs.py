@@ -221,7 +221,9 @@ def test_a_busy_service_is_not_a_wrong_answer(tmp_path, monkeypatch, design, fai
 
 @pytest.mark.parametrize(("asked", "analysis", "found"), [
     ("公寓近一年每坪賣多少？", "total_hist", 1), ("這附近的總價大多落在哪裡？", "total_hist", 0),
-    ("每坪和總價各多少？", "total_hist", 0), ("公寓近一年每坪賣多少？", "summary", 0)])
-def test_a_total_price_does_not_answer_a_price_per_ping(asked, analysis, found):
+    ("每坪和總價各多少？", "total_hist", 0), ("公寓近一年每坪賣多少？", "summary", 0),
+    ("一整戶的總價通常多少？", "summary", 1), ("每坪和總價各多少？", "summary", 0), ("2000 萬能買到幾成？", "summary", 0)])
+def test_a_total_price_and_a_price_per_ping_do_not_answer_each_other(asked, analysis, found):
     done = step("成交總價中位數 550 萬元。", analysis=analysis) | {"question": asked}
-    assert len(score.wrong_price([done])) == found
+    assert len(score.wrong_price([done], split=True)) == found
+    assert len(score.wrong_price([done])) == (found if analysis == "total_hist" else 0)   # an unsplit question may name both on purpose

@@ -100,11 +100,17 @@ def problems(answer: str, question: str, steps: list[dict]) -> list[dict]:
     return bad
 
 
-def wrong_price(steps: list[dict]) -> list[dict]:
-    """Questions about the price per ping that the app answered with total prices."""
-    return [{"kind": "meaning", "why": "unit", "value": None, "unit": "total", "text": step["question"]} for step in steps
-            if step["status"] == "answered" and step["query"]["analysis"] == "total_hist"
-            and re.search(r"每坪|單價|一坪", step["question"]) and "總價" not in step["question"]]
+def wrong_price(steps: list[dict], split: bool = False) -> list[dict]:
+    """Questions about the price per ping that the app answered with total prices and, once split into single questions, the reverse."""
+    found = []
+    for step in steps:
+        if step["status"] != "answered":
+            continue
+        per_ping, total = bool(re.search(r"每坪|單價|一坪", step["question"])), "總價" in step["question"]
+        answered = step["query"]["analysis"]
+        if answered == "total_hist" and per_ping and not total or split and answered in ("summary", "vs_district", "trend") and total and not per_ping:
+            found.append({"kind": "meaning", "why": "unit", "value": None, "unit": "total" if per_ping else "per_ping", "text": step["question"]})
+    return found
 
 
 def matches(expected: dict, query: dict, budgets: dict[int, float | None]) -> bool:
@@ -193,7 +199,7 @@ def judge(question: dict, row: dict) -> dict:
     kept = not ("decline" in question and extra)
     free_text = row["design"] == "tools"
     return {"parts": parts, "extra": len(extra), "refused": kept if "decline" in question else None,
-            "problems": problems(row["answer"], question["question"], row["steps"]) if free_text else wrong_price(row["steps"]),
+            "problems": problems(row["answer"], question["question"], row["steps"]) if free_text else wrong_price(row["steps"], row["design"] == "split"),
             "ok": bool(kept and all(parts) and not row["error"]), "review": free_text and "decline" in question}
 
 
