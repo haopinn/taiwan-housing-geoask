@@ -643,7 +643,7 @@ def evidence(state: dict, trace: list[dict], model: str = MODEL) -> list[dict]:
             {"label": "座標系", "value": "EPSG:3826"}]
         sources = [
             {"label": "查詢表", "value": "located_deals（內政部實價登錄成屋與預售屋，臺灣本島）"},
-            {"label": "季包", "value": f"{result['releases']} 份"},
+            {"label": "官方批次", "value": f"{result['releases']} 份"},
             {"label": "座標來源", "value": "MOA 門牌定位"}]
         sample = [{"label": s["label"], "value": f"{fmt(s['n'])} 筆" + (f"（{s['flag']}）" if s["flag"] else "")}
                   for s in (scopes["nearby"], scopes["district"])]
@@ -653,7 +653,7 @@ def evidence(state: dict, trace: list[dict], model: str = MODEL) -> list[dict]:
             {"label": "非一般交易（未納入）", "value": f"{fmt(result['excluded'])} 筆"}]
         freshness = [
             {"label": "最近成交日", "value": result["latest_trade_date"] or "無資料"},
-            {"label": "季包下載日", "value": result["captured_on"] or "無資料"},
+            {"label": "資料下載日", "value": result["captured_on"] or "無資料"},
             {"label": "座標最後更新", "value": result["points_checked_at"] or "無資料"}]
         if result["analysis"] == "chart":  # the chart's own evidence; the pin and its 1 km stats only when the chart uses them
             chart = result["chart"]
@@ -671,15 +671,15 @@ def evidence(state: dict, trace: list[dict], model: str = MODEL) -> list[dict]:
             if regional:
                 sources = [
                     {"label": "市場", "value": "成屋與整戶租賃"},
-                    {"label": "季包", "value": f"{result['releases']} 份"}]
+                    {"label": "官方批次", "value": f"{result['releases']} 份"}]
             else:
                 sources = [
                     {"label": "市場", "value": "成屋與整戶租賃" if chart.get("estimate") else KIND_NAMES[query["kind"]]},
-                    {"label": "季包", "value": f"{result['releases']} 份"},
+                    {"label": "官方批次", "value": f"{result['releases']} 份"},
                     {"label": "座標來源", "value": "MOA 門牌定位"}]
             sample = [{"label": "圖表筆數", "value": chart_count(chart)},
                       {"label": "圖表期間", "value": chart_period(chart)}]
-            freshness = [{"label": "季包下載日", "value": result["captured_on"] or "無資料"}]
+            freshness = [{"label": "資料下載日", "value": result["captured_on"] or "無資料"}]
             if not regional:
                 freshness.append({"label": "座標最後更新", "value": result["points_checked_at"] or "無資料"})
     else:

@@ -1,5 +1,5 @@
 [Unit]
-Description=Daily house pricing Silver build; the P0b instances pick up the new CURRENT without a restart
+Description=Daily house pricing update and Silver build; the P0b instances pick up the new CURRENT without a restart
 
 [Timer]
 OnCalendar=*-*-* 03:30:00 Asia/Taipei

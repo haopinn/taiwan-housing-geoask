@@ -208,6 +208,10 @@ def validate_archive(
                     raise ArchiveValidationError(f"XML {item['name']!r} is not well-formed") from exc
                 counts["xml"] += 1
                 data_file_count += 1
+            elif regular_sales_only and suffix in {".txt", ".xls"}:
+                # Past ten-day packages repeat every table in these formats; only the CSV files are read.
+                counts["other_format_ignored"] += 1
+                data_file_count += 1
             else:
                 raise ArchiveValidationError(f"unsupported Manifest file type: {item['name']!r}")
 

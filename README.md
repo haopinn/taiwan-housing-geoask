@@ -153,6 +153,7 @@ dbt 清理成交並合併門牌定位結果，測試全過後才換成新版本�
 <summary>資料重複、修訂或定位中斷時，如何處理？</summary>
 
 - **同一批資料重跑。** [匯入流程](scripts/prepare_lvr_parquet.py)用 SHA-256 辨識原始 ZIP，依批次保存 Parquet，保留來源檔與列號。重跑先核對檔案雜湊。表頭與隨附欄位定義不符就停止，預售檔的特定異常列則另記後略過。
+- **官方補件與換檔。** 內政部每月 1、11、21 日發布一期，之後補件重供，最後併成季包。[每日更新](scripts/update_lvr.py)讓同一期只採用一份：先看季包，再看補件後的檔，最後才用當期檔。舊檔留在本機，不再採用。[換檔測試](tests/test_update_lvr.py)
 - **同一筆交易跨季重複。** 成交依市場、縣市與交易編號分組。相同紀錄合併，內容衝突則整組排除。[跨季資料測試](tests/test_silver_build.py)、[衝突不得成為成交的 data test](dbt/tests/silver_blocked_records_are_not_deals.sql)
 - **定位請求中斷。** [門牌定位程式](scripts/geocode_moa_locations.py)在呼叫農業部（MOA）服務前先記錄請求並扣除本機額度。若中途當機，重啟後將結果標為未知，保留已扣額度，避免自動重送。[中斷恢復測試](tests/test_geocode_moa_locations.py)
 
@@ -161,9 +162,9 @@ dbt 清理成交並合併門牌定位結果，測試全過後才換成新版本�
 <details>
 <summary>明天重跑，能得到一樣的答案嗎？</summary>
 
-同一個資料版本重答同一題，算法與樣本都相同。每日 build 會納入新的定位結果，所以隔天的數字可能不同。每個 build 都有 ID，並記錄輸入檔與定位匯出檔的 SHA-256。最新 7 個通過測試的 build 會保留，但目前還沒有指令能指定舊 build 重答。
+同一個資料版本重答同一題，算法與樣本都相同。每日 build 會納入新一期成交和新的定位結果，所以隔天的數字可能不同。每個 build 都有 ID，並記錄輸入檔與定位匯出檔的 SHA-256。最新 7 個通過測試的 build 會保留，但目前還沒有指令能指定舊 build 重答。
 
-- [買賣](scripts/moa_location_releases.txt)與[租賃](scripts/moa_rent_releases.txt)各有一份納入版本控制的批次清單。新增季包可能改變預售登錄與推估公開日。
+- [買賣](scripts/moa_location_releases.txt)與[租賃](scripts/moa_rent_releases.txt)各有一份納入版本控制的批次清單：季包到 2026 年第 3 季，買賣另含 2026-11-21 那一期。之後的批次由每日更新寫進本機清單，只給地圖和問答用，不進估價訓練。新季包要先重驗模型，才手動加進訓練。
 - 地圖與問答回應裡的 `revision` 就是 [build ID](app/silver.py)。自訂圖表另算內容雜湊，只寫入日誌。
 - [模型驗證和發布](scripts/tree_model.py)會分別讀取當下的定位資料。回測驗證的是估價方法，發布時會重新訓練。
 
@@ -195,6 +196,14 @@ uv run --locked --all-extras --with pytest python -m pytest -q tests
 uv run --locked python -m scripts.run_lvr_pipeline
 ```
 
+### 每日更新
+
+```sh
+uv run --locked python -m scripts.update_lvr
+```
+
+下載 2026 年第 3 季之後的成屋、預售與租賃批次，寫入 `data/parquet/moi_lvr/recent_releases.json`，下一次 Silver build 就會採用。重跑不會重複下載。某一期下載或驗證失敗時略過該期，其他期照收，並以代碼 1 結束。
+
 ### 資料建置（dbt Silver）
 
 ```sh
@@ -209,7 +218,7 @@ uv run --locked python -m scripts.build_silver
 uv run --locked python -m http.server 8085 --bind 127.0.0.1 --directory "data/warehouse/silver/$(cat data/warehouse/silver/CURRENT)/dbt-target"
 ```
 
-再開啟 `http://127.0.0.1:8085`。每日建置由 systemd timer `house-pricing-silver-build.timer`（03:30 Asia/Taipei，unit 在 `systemd/`）執行；服務實例會自動換到新的 `CURRENT`。
+再開啟 `http://127.0.0.1:8085`。每日建置由 systemd timer `house-pricing-silver-build.timer`（03:30 Asia/Taipei，unit 在 `systemd/`）執行：先跑每日更新，再建置，成功後重啟門牌定位服務，讓新成屋成交的門牌優先定位。服務實例會自動換到新的 `CURRENT`。
 
 ## 專案目錄
 

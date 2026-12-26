@@ -1,4 +1,4 @@
-"""地址與定位｜回傳地址相符、座標系正確，門牌才給座標；查詢不超過每日額度，中斷後接著做，結果不明的查詢不會重送。"""
+"""地址與定位｜回傳地址相符、座標系正確，門牌才給座標；查詢不超過每日額度，中斷後接著做，結果不明的查詢不會重送；新一期還沒有座標的成屋成交排在最前面。"""
 import contextlib
 import io
 import json
@@ -486,6 +486,8 @@ class ServiceTests(unittest.TestCase):
         (self.root / ".env").touch(mode=0o600)
         self.enterContext(patch.object(moa, "STATE", self.state))
         self.enterContext(patch.object(moa, "ROOT", self.root))
+        self.recent = self.root / "recent_releases.json"  # absent unless a test writes it, whatever this machine has
+        self.enterContext(patch.object(moa, "RECENT_RELEASES", self.recent))
         self.enterContext(patch.object(moa.logging, "basicConfig"))
 
     def test_no_budget_is_a_non_restartable_preflight_failure(self):
@@ -569,6 +571,73 @@ class ServiceTests(unittest.TestCase):
         for path in (parquet, links_path, self.state):
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
         self.assertEqual(self.state.parent.stat().st_mode & 0o777, 0o700)
+
+
+    def recent_world(self):
+        """One recent release and a served build: row 01 is located, 02 and 03 (not a resale deal) are not, 05 is no deal."""
+        path = write_main(self.root, "c", [("01", ADDRESS), ("02", SECOND), ("03", THIRD), ("05", ADDRESS.replace("4", "9"))])
+        release = path.parent.name
+        self.recent.write_text(json.dumps({market: [f"{release}/main.parquet"] for market in ("sales", "presale", "rent")}))
+        self.enterContext(patch("app.analysis_history.SOURCE_ROOT", self.root))
+        build = self.root / "silver" / "build-1"
+        build.mkdir(parents=True)
+        (build.parent / "CURRENT").write_text("build-1\n")
+        (build / "manifest.json").write_text("{}")
+        pl.DataFrame({"deal_id": [1, 2, 3], "market": ["resale", "resale", "rent"]}).write_parquet(build / "fct_deals.parquet")
+        pl.DataFrame({"deal_id": [1]}).write_parquet(build / "fct_located_deals.parquet")
+        pl.DataFrame({"deal_id": [1, 2, 3, 2], "release": [release] * 3 + ["sha256-" + "a" * 64],
+                      "row_id": ["01", "02", "03", "01"]}).write_parquet(build / "fct_deal_members.parquet")
+        return build.parent
+
+    def test_only_unlocated_resale_deals_of_recent_releases_are_queued_first(self):
+        silver = self.recent_world()
+        older = write_main(self.root, "a", [("01", ADDRESS.replace("4", "8"))])
+        with moa.open_writer(self.state) as db:
+            moa.prepare(db, [older])
+            with db:
+                moa.prepare_column_schema(db)
+            self.assertEqual(moa.enqueue_recent(db, silver), {"links": 1, "new_locations": 1})
+            queue = "SELECT query, priority FROM locations ORDER BY priority, rowid"
+            expected = [(SECOND, 0), (ADDRESS.replace("4", "8"), 1)]
+            self.assertEqual(db.execute(queue).fetchall(), expected)
+            self.assertEqual(moa.enqueue_recent(db, silver), {"links": 0, "new_locations": 0})
+            self.assertEqual(db.execute(queue).fetchall(), expected)
+
+    def test_a_recent_deal_moves_a_waiting_address_forward_and_leaves_finished_ones_alone(self):
+        silver = self.recent_world()
+        waiting = write_main(self.root, "a", [("01", SECOND)])
+        for status, priority in (("pending", 0), ("review", 1)):
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as directory:
+                with moa.open_writer(Path(directory) / "private" / "state.sqlite3") as db:
+                    moa.prepare(db, [waiting])
+                    with db:
+                        moa.prepare_column_schema(db)
+                        db.execute("UPDATE locations SET status = ?", (status,))
+                    self.assertEqual(moa.enqueue_recent(db, silver), {"links": 1, "new_locations": 0})
+                    self.assertEqual(db.execute("SELECT status, priority FROM locations").fetchall(), [(status, priority)])
+
+    def test_the_worker_queues_recent_deals_at_start_and_goes_on_when_it_cannot(self):
+        silver = self.recent_world()
+        older = write_main(self.root, "a", [("01", ADDRESS.replace("4", "8"))])
+        with moa.open_writer(self.state) as db:
+            moa.prepare(db, [older])
+        asked = []
+
+        def run(db, query, **cfg):
+            asked.append([row[0] for row in db.execute("SELECT query FROM locations ORDER BY priority, rowid")])
+            return False
+
+        with (patch.object(moa, "live_settings", return_value=(10, 3, 20, "fixture-only")), patch.object(moa, "ArcGISHttp"),
+              patch.object(moa, "run_queue", side_effect=run), patch("scripts.build_silver.OUTPUT_ROOT", silver),
+              patch.object(moa, "checked_boundary", return_value=SimpleNamespace(sha="0" * 64, villages=[], assigner=None))):
+            listing = self.recent.read_text()
+            self.recent.write_text("{")
+            with self.assertLogs(moa.LOGGER, "WARNING") as logs:
+                self.assertEqual(moa.main(["--execute"]), 0)
+            self.assertIn("not queued (JSONDecodeError)", logs.output[0])
+            self.recent.write_text(listing)
+            self.assertEqual(moa.main(["--execute"]), 0)
+        self.assertEqual(asked, [[ADDRESS.replace("4", "8")], [SECOND, ADDRESS.replace("4", "8")]])
 
 
 # Hypothesis: the reply parser and the worker over random MOA behaviour, not only the replies above.

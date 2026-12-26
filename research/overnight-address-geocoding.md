@@ -2,7 +2,7 @@
 
 ## 範圍與結果
 
-`systemd/house-pricing-moa-locations.service` 處理 [`scripts/moa_location_releases.txt`](../scripts/moa_location_releases.txt) 固定的 16 份 `main.parquet`，來源檔不改寫，也不自動發現新 release。從 `土地位置建物門牌` 判定查詢種類，來源列以 `source_release_id` + `source_row_id` 保留。只向 API 送單一地址或地號，不送成交列、價格或註記。
+`systemd/house-pricing-moa-locations.service` 處理 [`scripts/moa_location_releases.txt`](../scripts/moa_location_releases.txt) 固定的 16 份 `main.parquet`，來源檔不改寫。清單之後的新批次由 `scripts.update_lvr` 每日下載；服務每次啟動時，把其中尚無座標的成屋成交排到佇列最前面（2026-12-25 起）。新的預售與租賃只沿用已有座標，不排入。從 `土地位置建物門牌` 判定查詢種類，來源列以 `source_release_id` + `source_row_id` 保留。只向 API 送單一地址或地號，不送成交列、價格或註記。
 
 - 完整、單一門牌走 `GeoCode_Soe/Geocode`。保留樓層與門牌子號；只做 NFKC 與去空白，不猜區間或清洗任意附註。`matched` 需要 `定位成功`、回傳地址正規化後與輸入相同、`wkid=4326`、座標軸／數值合理。這是門牌點，不是室內單位位置或測量精度的驗證。回應宣告成功且地址相符、但座標或 WKID 不通過驗證時，存 `review`、不存座標。MOA 已觀察到的 `定位失敗` 回應若未回傳座標欄位、並附有 TGOS 與 ESRI 未能定位的彙整資訊，也存 `review`，不視為 `no_match`。連續兩筆此類門牌異常會先冷卻再續查。缺欄位、未知狀態和其他無法辨識的回應仍會停等檢查；診斷只記錄驗證結果，不記錄地址或回應內容。
 - 明確地號才走 `LandAddressToLocation_ring`，不先送門牌端點。裸段名使用同列可信的縣市／行政區；母號、子號與前導零保留。本島 `113Dec` / WKID 4326，未查證離島分區所以離島地號留作 `review`。地號一個 key 最多派一次，有效匹配才存 `parcel_center`；明確空結果為 `no_match`，拒絕或模糊結果為 `review`。不把地籍中心點當門牌位置。

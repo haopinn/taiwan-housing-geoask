@@ -1,4 +1,4 @@
-"""成交底表｜dbt 算出的成交底表與凍結的舊 Python 結果逐列一致，同一份輸入重建會得到相同結果；建置失敗不會換掉使用中的版本。
+"""成交底表｜dbt 算出的成交底表與凍結的舊 Python 結果逐列一致，同一份輸入重建會得到相同結果；建置失敗不會換掉使用中的版本；每日新批次只給網站用，不進估價訓練。
 
 P2a Silver: the dbt deal book reproduces the Python deal book row for row, on edge cases chosen to break it.
 """
@@ -479,6 +479,51 @@ def test_main_reports_the_row_counts_of_the_build_in_its_last_line(tmp_path, mon
     monkeypatch.setattr(build_silver, "build", lambda *args: tmp_path)
     assert build_silver.main([]) == 0
     assert json.loads(capsys.readouterr().out.splitlines()[-1]) == {"event": "crawler_run", "deals": 3, "located": 2}
+
+
+def test_only_the_app_reads_recent_releases_and_each_release_once(tmp_path, monkeypatch):
+    """The real pinned lists, with a history manifest and a recent list of our own."""
+    from app import analysis_history
+    from scripts import geocode_moa_locations as moa
+    from scripts.update_lvr import LAST_PINNED_SEASON
+
+    def listing(name, **markets):
+        for path in (path for paths in markets.values() for path in paths):
+            (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+            (tmp_path / path).touch()
+        (tmp_path / name).write_text(json.dumps(markets))
+        return tmp_path / name
+
+    monkeypatch.setattr(moa, "SOURCE_ROOT", tmp_path)
+    monkeypatch.setattr(analysis_history, "SOURCE_ROOT", tmp_path)
+    monkeypatch.setattr(build_silver, "RECENT_RELEASES", tmp_path / "recent_releases.json")
+    old = {market: [f"{market}_history/season=111S4/x/main.parquet"] for market in ("sales", "presale", "rent")}
+    monkeypatch.setattr(build_silver, "HISTORY_MANIFEST", listing("p0b_history.json", **old))
+    before = {profile: build_silver.profile_sources(profile) for profile in ("app", "training")}
+    pinned = [path.relative_to(tmp_path).as_posix() for path in before["training"]["sales"]]
+    for paths in (pinned, [path.as_posix() for path in before["training"]["rent"]]):
+        assert any(f"season={LAST_PINNED_SEASON}/" in path for path in paths)  # recent releases start right after it
+    ten_days = [path for path in pinned if "season=" not in path]
+    assert len(ten_days) == 1 and tmp_path / ten_days[0] in before["app"]["sales"]
+
+    recent = {market: [f"recent/{market}/published=2026-11-21/y/main.parquet"] for market in old}
+    recent["sales"].append(next(path for path in pinned if f"season={LAST_PINNED_SEASON}/" in path))  # pinned meanwhile
+    listing("recent_releases.json", **recent)
+    after = {profile: build_silver.profile_sources(profile) for profile in ("app", "training")}
+    assert after["training"] == before["training"]
+    for market, paths in after["app"].items():
+        assert len(set(paths)) == len(paths)
+        assert set(paths) == ({p for p in before["app"][market] if p != tmp_path / ten_days[0]}
+                              | {tmp_path / p for name in (old if market == "history" else [market]) for p in recent[name]})
+
+
+def test_the_manifest_dates_the_archives_the_build_read(tmp_path):
+    """A newer archive on disk that the build does not read must not make the data look fresher."""
+    sources, archives, state, boundary = world(tmp_path)
+    only_a = {market: paths[:1] for market, paths in sources.items() if market != "history"} | {"history": []}
+    app = build("app", AS_OF, tmp_path / "out", sources=only_a, archives=archives, update_current=False, threads=1,
+                state=state, boundary=boundary, docs=False)
+    assert json.loads((app / "manifest.json").read_text())["archives"] == {"releases": 1, "captured_on": "2024-04-01"}
 
 
 def test_unlabelled_main_use_counts_as_a_home_only_before_107s1(tmp_path):

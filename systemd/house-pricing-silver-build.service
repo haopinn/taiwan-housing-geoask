@@ -1,5 +1,5 @@
 [Unit]
-Description=House pricing Silver dbt build (P2a): a new build directory, CURRENT moves only after dbt tests pass
+Description=House pricing daily update: new LVR releases, then the Silver dbt build (CURRENT moves only after dbt tests pass)
 
 [Service]
 Type=oneshot
@@ -9,4 +9,10 @@ Environment=PYTHONUNBUFFERED=1
 Environment=PATH=/home/haopinnn/house_pricing/.venv/bin:/usr/bin:/bin
 UMask=0077
 Nice=10
+# A run missed overnight starts right after boot, before the network is up
+ExecStartPre=-/usr/bin/nm-online -q -t 120
+# "-": without new releases the build still brings in new points. The host's crawler monitor warns when the data gets old.
+ExecStart=-/home/haopinnn/house_pricing/.venv/bin/python -m scripts.update_lvr
 ExecStart=/home/haopinnn/house_pricing/.venv/bin/python -m scripts.build_silver
+# The geocoder queues the new deals when it starts. try-restart leaves it alone when someone has stopped it.
+ExecStart=-/usr/bin/systemctl --user try-restart house-pricing-moa-locations.service

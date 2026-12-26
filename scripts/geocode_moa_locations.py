@@ -34,6 +34,7 @@ from .moa_villages import BOUNDARY, Boundary, BuildError, load_boundary
 RELEASES = Path(__file__).with_name("moa_location_releases.txt")
 RENT_RELEASES = Path(__file__).with_name("moa_rent_releases.txt")
 SOURCE_ROOT = ROOT / "data/parquet/moi_lvr"
+RECENT_RELEASES = SOURCE_ROOT / "recent_releases.json"  # written by scripts.update_lvr: releases newer than the lists above
 STATE = ROOT / "data/geocoding/moa-locations/state.sqlite3"
 LOGGER = logging.getLogger(__name__)
 BACKFILL_BATCH = 2000
@@ -281,12 +282,15 @@ def prepare(db: sqlite3.Connection, paths: list[Path]) -> bool:
     return True
 
 
-def enqueue(db: sqlite3.Connection, paths: list[Path]) -> dict[str, int]:
-    """Add the classified rows of these releases; locations and links already present are left unchanged."""
+def enqueue(db: sqlite3.Connection, paths: list[Path], only: set[tuple[str, str]] | None = None) -> dict[str, int]:
+    """Add the classified rows of these releases, or `only` the listed (release, row) pairs of them; locations and links
+    already present are left unchanged."""
     counts = {"links": 0, "new_locations": 0}
     # Inside prepare this commits the same transaction that created the schema, so both land or neither does.
     with db:
         for release, row_id, kind, query in classified_rows(paths):
+            if only is not None and (release, row_id) not in only:
+                continue
             key = None
             if query is not None:
                 key = location_key(kind, query)
@@ -357,6 +361,29 @@ def prioritize_addresses(silver_root: Path | None = None) -> dict[int, int]:
         if not is_prepared(db):
             raise PilotError("MOA location queue not prepared; run --prepare")
         return set_priorities(db, rows)
+
+
+def enqueue_recent(db: sqlite3.Connection, silver_root: Path | None = None) -> dict[str, int]:
+    """Queue first the resale deals of recent releases (scripts.update_lvr) that the served Silver build has no point for."""
+    from app.analysis_history import history_inputs
+
+    from .build_silver import OUTPUT_ROOT, current_build  # build_silver imports this module
+
+    build = current_build(silver_root or OUTPUT_ROOT)
+    if build is None or not RECENT_RELEASES.is_file():
+        return {"links": 0, "new_locations": 0}
+    paths = history_inputs(RECENT_RELEASES)[0]
+    resale = pl.read_parquet(build / "fct_deals.parquet", columns=["deal_id", "market"]).filter(pl.col("market") == "resale")
+    located = pl.read_parquet(build / "fct_located_deals.parquet", columns=["deal_id"])
+    rows = (pl.read_parquet(build / "fct_deal_members.parquet", columns=["deal_id", "release", "row_id"])
+            .filter(pl.col("release").is_in([path.parent.name for path in paths]))
+            .join(resale, on="deal_id", how="semi").join(located, on="deal_id", how="anti")
+            .select("release", "row_id").rows())
+    counts = enqueue(db, paths, set(rows))
+    with db:
+        db.executemany("UPDATE locations SET priority = 0 WHERE status = 'pending' AND location_key = ("
+                       "SELECT location_key FROM source_links WHERE source_release_id = ? AND source_row_id = ?)", rows)
+    return counts
 
 
 def district_places(villages: list[dict]) -> dict[str, tuple[str, str]]:
@@ -722,6 +749,11 @@ def run_live() -> None:
             village = VillageWriter(checked_boundary(BOUNDARY))
             with db:
                 prepare_village_schema(db)
+                prepare_column_schema(db)
+            try:
+                LOGGER.info("Recent resale deals queued: links=%(links)d, new_locations=%(new_locations)d", enqueue_recent(db))
+            except Exception as exc:  # the queue must go on: exit 78 is never restarted
+                LOGGER.warning("Recent resale deals not queued (%s)", type(exc).__name__)
             address = ArcGISHttp(token, endpoint=ADDRESS_ENDPOINT, timeout=timeout)
             parcel = ArcGISHttp(token, endpoint=ENDPOINT, timeout=timeout)
             LOGGER.info("MOA locations started; daily cap=%d, interval=%.1fs", cap, interval)
